@@ -116,6 +116,44 @@ Record generator parameters and random seeds when procedural meshes are added.
 Use parameter variants within each family rather than relying on a single image
 to establish a general performance or correctness claim.
 
+### Generated cases
+
+All meshes, manifests and previews come from one deterministic script
+(numpy + matplotlib only):
+
+```powershell
+python tools/generate_testcases/generate.py
+```
+
+Each family directory holds the primary case plus `variants/<name>/` cases with
+the same layout (`case.json`, optional `mesh.obj`, `generator.json`). A
+variant's `mesh` / `expected_samples` paths may point back to the family's files.
+`generator.json` records the seed, shape parameters and measured edge
+statistics (`|B|`, `|B|/|F|`, Euler characteristic, orientation consistency).
+
+| Case | Mesh | Variants |
+| --- | --- | --- |
+| `01-typical` | Closed trefoil-knot tube, 19 200 faces, genus 1 | `small-hole`: one real opening (`|B|/|F|` ≈ 0.001) |
+| `02-edge-vertex` | Octahedron on a 2^-4 lattice, 8 192 faces. Pixel centres are multiples of 2^-8, the slice is a lattice plane, so every +x ray hits an edge interior and every 16th row hits vertices exactly | `offset-1e-06` … `offset-1e-03`: slice nudged off the lattice in y and z |
+| `03-high-boundary` | The 01 knot as a full triangle soup (private vertices, zero gap, `|B|/|F|` = 3) | `unweld-r0.001/0.01/0.1/1.0`: zero-gap boundary ratios; `soup-shrink-0.9/0.7`: soup with real gaps |
+
+Zero-gap unwelding changes topology but not geometry, so those variants have
+exactly the winding field of case 01; the generator asserts this. Only
+`small-hole` and `soup-shrink-*` have genuinely fractional fields and use
+`expected_samples: null`.
+
+Expected samples: case 01/03 use points on the knot centreline (`w = 1`) and
+outside the bounding box (`w = 0`); case 02 uses analytic values
+(`|x|+|y|+|z| < 2`). All are checked against the float64 brute-force reference
+when generated.
+
+Previews in `docs/previews/`: `<case>.png` (mesh render with the slice plane +
+reference heatmap), `overview-0N.png` (all variants on one colour scale), and
+`<case>.html`, a self-contained WebGL2 viewer (drag to rotate, wheel to zoom,
+shift+drag to pan, toggle the slice heatmap). Heatmap scale: viridis on
+`[0, 1]`; magenta marks `w < -0.001`, red marks `w > 1.001`. Preview heatmaps
+are sub-sampled (every 6th or 8th pixel) and are not the benchmark reference.
+
 ## Generated results
 
 Write outputs under `results/<case-id>/<run-id>/`, separate from input cases:

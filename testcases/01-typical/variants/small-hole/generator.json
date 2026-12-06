@@ -1,0 +1,21 @@
+{
+  "seed": 20260601,
+  "preview_step": 6,
+  "stats": {
+    "vertices": 9594,
+    "faces": 19171,
+    "edges": 28766,
+    "euler_characteristic": -1,
+    "boundary_edges_B": 19,
+    "boundary_ratio_B_over_F": 0.0009910802775024777,
+    "edges_used_once": 19,
+    "non_manifold_edges": 0,
+    "orientation_inconsistent_edges": 0,
+    "closed_consistent": false,
+    "signed_volume": 66.58022483788004,
+    "degenerate_faces": 0
+  },
+  "hole_center": [5.566315174102783, 0.44798699021339417, 0.5864337682723999],
+  "hole_radius": 0.3,
+  "faces_removed": 29
+}

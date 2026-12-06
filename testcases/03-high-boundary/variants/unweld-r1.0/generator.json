@@ -1,0 +1,21 @@
+{
+  "seed": 20260601,
+  "preview_step": 6,
+  "stats": {
+    "vertices": 20112,
+    "faces": 19200,
+    "edges": 38400,
+    "euler_characteristic": 912,
+    "boundary_edges_B": 19200,
+    "boundary_ratio_B_over_F": 1.0,
+    "edges_used_once": 19200,
+    "non_manifold_edges": 0,
+    "orientation_inconsistent_edges": 0,
+    "closed_consistent": false,
+    "signed_volume": 67.00411211807847,
+    "degenerate_faces": 0
+  },
+  "detached_triangles": 3504,
+  "target_ratio": 1.0,
+  "measured_ratio": 1.0
+}

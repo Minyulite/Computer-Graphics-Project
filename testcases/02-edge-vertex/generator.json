@@ -1,0 +1,24 @@
+{
+  "seed": 20260601,
+  "preview_step": 8,
+  "stats": {
+    "vertices": 4098,
+    "faces": 8192,
+    "edges": 12288,
+    "euler_characteristic": 2,
+    "boundary_edges_B": 0,
+    "boundary_ratio_B_over_F": 0.0,
+    "edges_used_once": 0,
+    "non_manifold_edges": 0,
+    "orientation_inconsistent_edges": 0,
+    "closed_consistent": true,
+    "signed_volume": 10.666666666666666,
+    "degenerate_faces": 0
+  },
+  "shape": "octahedron_lattice",
+  "n": 32,
+  "size": 2.0,
+  "lattice_spacing": 0.0625,
+  "slice_offset": 0.0,
+  "note": "pixel centres are multiples of 2^-8; lattice lines every 16 pixels; slice z is a lattice plane"
+}

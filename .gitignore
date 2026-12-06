@@ -14,3 +14,6 @@
 # Python caches for future testcase-generation tools.
 __pycache__/
 *.py[cod]
+
+# Interactive previews are large and regenerable (tools/generate_testcases/generate.py).
+/docs/previews/*.html

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "03-high-boundary/unweld-r0.01",
+  "status": "ready",
+  "purpose": "Compare brute force with bounded retries as boundary complexity grows to a full triangle soup (zero-gap: field equals case 01).",
+  "comparison": ["brute_force", "ray_retry"],
+  "mesh": "mesh.obj",
+  "slice": {
+    "origin": [0.51, 0.0, 0.6],
+    "axis_u": [1.0, 0.0, 0.0],
+    "axis_v": [0.0, 1.0, 0.0],
+    "extent": [12.8, 7.2],
+    "resolution": [1920, 1080]
+  },
+  "ray_direction": [1.0, 0.0, 0.0],
+  "retry": {
+    "barycentric_epsilon": 1e-05,
+    "max_retries": 2,
+    "directions": [[0.40824829, 0.577350269, 0.707106781], [0.620173673, 0.277350098, 0.733799386]],
+    "fallback": "brute_force"
+  },
+  "evaluation": {
+    "reference_precision": "float64",
+    "surface_exclusion_distance": 0.01,
+    "classification_threshold": 0.5,
+    "expected_samples": "../../expected_samples.csv"
+  }
+}
