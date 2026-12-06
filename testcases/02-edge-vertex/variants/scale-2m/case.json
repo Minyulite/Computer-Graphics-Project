@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "02-edge-vertex/scale-2m",
+  "status": "ready",
+  "purpose": "Scaling: case 02 octahedron with n=512 (2,097,152 faces); lattice every 1 px, same slice, so rays still hit edges/vertices exactly.",
+  "comparison": ["paper_robust", "ray_retry"],
+  "mesh": "mesh.obj",
+  "slice": {
+    "origin": [0.001953125, 0.001953125, 1.0],
+    "axis_u": [1.0, 0.0, 0.0],
+    "axis_v": [0.0, 1.0, 0.0],
+    "extent": [7.5, 4.21875],
+    "resolution": [1920, 1080]
+  },
+  "ray_direction": [1.0, 0.0, 0.0],
+  "retry": {
+    "barycentric_epsilon": 1e-05,
+    "max_retries": 2,
+    "directions": [[0.40824829, 0.577350269, 0.707106781], [0.620173673, 0.277350098, 0.733799386]],
+    "fallback": "brute_force"
+  },
+  "evaluation": {
+    "reference_precision": "float64",
+    "surface_exclusion_distance": 0.002,
+    "classification_threshold": 0.5,
+    "expected_samples": "../../expected_samples.csv"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "seed": 20260601,
+  "stats": {
+    "vertices": 50000,
+    "faces": 100000,
+    "edges": 150000,
+    "euler_characteristic": 0,
+    "boundary_edges_B": 0,
+    "boundary_ratio_B_over_F": 0.0,
+    "edges_used_once": 0,
+    "non_manifold_edges": 0,
+    "orientation_inconsistent_edges": 0,
+    "closed_consistent": true,
+    "signed_volume": 67.04867943437183,
+    "degenerate_faces": 0
+  },
+  "shape": "trefoil_tube",
+  "segments": 1250,
+  "sides": 40,
+  "stretch_x": 1.6,
+  "tube_radius": 0.6479806632608062,
+  "curve_clearance": 1.5428111030019194,
+  "max_curvature": 0.6991589286544865,
+  "expected_samples_max_error": 5.551115123125783e-16
+}

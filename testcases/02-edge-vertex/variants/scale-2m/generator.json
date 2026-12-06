@@ -1,0 +1,33 @@
+{
+  "seed": 20260601,
+  "stats": {
+    "vertices": 1048578,
+    "faces": 2097152,
+    "edges": 3145728,
+    "euler_characteristic": 2,
+    "boundary_edges_B": 0,
+    "boundary_ratio_B_over_F": 0.0,
+    "edges_used_once": 0,
+    "non_manifold_edges": 0,
+    "orientation_inconsistent_edges": 0,
+    "closed_consistent": true,
+    "signed_volume": 10.666666666666666,
+    "degenerate_faces": 0
+  },
+  "shape": "octahedron_lattice",
+  "n": 512,
+  "size": 2.0,
+  "lattice_spacing": 0.00390625,
+  "expected_samples_checked": 100,
+  "expected_samples_max_error": 5.035878245650569e-16,
+  "pixel_alignment": {
+    "fp32_exact_fraction_x": 0.5317708333333333,
+    "fp32_max_deviation_x": 2.384185791015625e-07,
+    "fp32_exact_fraction_y": 0.475,
+    "fp32_max_deviation_y": 2.384185791015625e-07,
+    "fp64_exact_fraction_x": 0.5322916666666667,
+    "fp64_max_deviation_x": 4.440892098500626e-16,
+    "fp64_exact_fraction_y": 0.4685185185185185,
+    "fp64_max_deviation_y": 4.440892098500626e-16
+  }
+}

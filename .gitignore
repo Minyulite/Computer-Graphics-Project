@@ -17,3 +17,6 @@ __pycache__/
 
 # Interactive previews are large and regenerable (tools/generate_testcases/generate.py).
 /docs/previews/*.html
+
+# Scaling meshes (100K-2M faces, 3-70 MB each) are regenerable: --parts scaling.
+/testcases/*/variants/scale-*/mesh.obj

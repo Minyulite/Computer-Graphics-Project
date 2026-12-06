@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "02-edge-vertex/offset-1e-06",
   "status": "ready",
-  "purpose": "Rays along +x from lattice-aligned queries hit octahedron vertices and edges exactly (offset 0) or nearly (offset > 0).",
+  "purpose": "Rays along +x from lattice-aligned queries hit octahedron edges/vertices exactly or within one ulp (offset 0), or nearly (offset > 0).",
   "comparison": ["paper_robust", "ray_retry"],
   "mesh": "../../mesh.obj",
   "slice": {

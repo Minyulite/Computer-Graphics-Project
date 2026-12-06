@@ -1,0 +1,19 @@
+{
+  "seed": 20260601,
+  "preview_step": 10,
+  "stats": {
+    "vertices": 9600,
+    "faces": 19200,
+    "edges": 28800,
+    "euler_characteristic": 0,
+    "boundary_edges_B": 0,
+    "boundary_ratio_B_over_F": 0.0,
+    "edges_used_once": 0,
+    "non_manifold_edges": 0,
+    "orientation_inconsistent_edges": 0,
+    "closed_consistent": true,
+    "signed_volume": 67.00411212175398,
+    "degenerate_faces": 0
+  },
+  "queries": 3686400
+}

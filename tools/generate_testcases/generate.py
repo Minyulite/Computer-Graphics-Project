@@ -66,13 +66,7 @@ def emit(case_dir: Path, case: dict, V, F, wgrid, title, step, mesh_written=True
     return stats
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--knot-z", type=float, default=0.6)
-    ap.add_argument("--preview-step", type=int, default=6)
-    ap.add_argument("--knot-segments", type=int, default=240)
-    ap.add_argument("--lattice-n", type=int, default=32)
-    a = ap.parse_args()
+def build_base(a):
     step = a.preview_step
     rng = np.random.default_rng(SEED)
 
@@ -139,14 +133,14 @@ def main():
         sl = dict(base_sl, origin=[2.0 ** -9, 2.0 ** -9 + delta, z0 + delta])
         wg = heat(Vo, Fo, sl, 8)
         base_case = {"schema_version": 1, "id": "02-edge-vertex", "status": "ready",
-                     "purpose": "Rays along +x from lattice-aligned queries hit octahedron vertices and edges exactly (offset 0) or nearly (offset > 0).",
+                     "purpose": "Rays along +x from lattice-aligned queries hit octahedron edges/vertices exactly or within one ulp (offset 0), or nearly (offset > 0).",
                      "comparison": ["paper_robust", "ray_retry"], "mesh": "mesh.obj", "slice": sl,
                      "ray_direction": [1.0, 0.0, 0.0], "retry": RETRY,
                      "evaluation": evaluation(2e-3, "expected_samples.csv")}
         ex_meta = dict(om, slice_offset=delta, note="pixel centres are multiples of 2^-8; lattice lines every 16 pixels; slice z is a lattice plane")
         if name is None:
             emit(d2, base_case, Vo, Fo, wg, "lattice octahedron", 8, extra=ex_meta)
-            items02.append(("02 offset 0 (exact edge/vertex hits)", wg, sl))
+            items02.append(("02 offset 0 (edge/vertex hits)", wg, sl))
         else:
             case = dict(base_case, id=f"02-edge-vertex/{name}", mesh="../../mesh.obj",
                         evaluation=evaluation(2e-3, "../../expected_samples.csv"))
@@ -190,6 +184,26 @@ def main():
         items03.append((f"soup with real gaps, shrink {fac}", wk, sl1))
     family_montage("03-high-boundary heatmaps", items03, PREV / "overview-03.png", ncols=3)
     print("done ->", TC, PREV)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--parts", default="base,resolution,scaling",
+                    help="comma list of: base, resolution (Ablation 2), scaling (100K / 1M meshes)")
+    ap.add_argument("--knot-z", type=float, default=0.6)
+    ap.add_argument("--preview-step", type=int, default=6)
+    ap.add_argument("--knot-segments", type=int, default=240)
+    ap.add_argument("--lattice-n", type=int, default=32)
+    a = ap.parse_args()
+    parts = {p.strip() for p in a.parts.split(",")}
+    if "base" in parts:
+        build_base(a)
+    if parts & {"resolution", "scaling"}:
+        import extras  # needs the base case.json files written by build_base
+        if "resolution" in parts:
+            extras.build_resolution()
+        if "scaling" in parts:
+            extras.build_scaling()
 
 
 if __name__ == "__main__":
