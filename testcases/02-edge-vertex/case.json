@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "02-edge-vertex",
+  "status": "draft",
+  "purpose": "Compare the paper's robust correction with bounded retries on deliberately difficult ray intersections.",
+  "comparison": ["paper_robust", "ray_retry"],
+  "mesh": null,
+  "slice": null,
+  "ray_direction": [1.0, 0.0, 0.0],
+  "retry": null,
+  "evaluation": null
+}

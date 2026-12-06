@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "01-typical",
+  "status": "draft",
+  "purpose": "Compare brute force with the paper's robust method on a typical low-boundary workload.",
+  "comparison": ["brute_force", "paper_robust"],
+  "mesh": null,
+  "slice": null,
+  "ray_direction": [1.0, 0.0, 0.0],
+  "retry": null,
+  "evaluation": null
+}

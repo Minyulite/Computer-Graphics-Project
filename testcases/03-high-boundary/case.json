@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "03-high-boundary",
+  "status": "draft",
+  "purpose": "Compare brute force with bounded retries as fragmentation and boundary complexity increase toward triangle soup.",
+  "comparison": ["brute_force", "ray_retry"],
+  "mesh": null,
+  "slice": null,
+  "ray_direction": [1.0, 0.0, 0.0],
+  "retry": null,
+  "evaluation": null
+}

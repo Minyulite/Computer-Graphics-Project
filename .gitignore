@@ -1,0 +1,16 @@
+# Local build and editor output.
+/build/
+/out/
+/.vs/
+*.user
+
+# Browser artifacts created while reading shared conversations.
+/.playwright-mcp/
+
+# Generated experiment output. Keep testcase inputs under version control.
+/results/*
+!/results/.gitkeep
+
+# Python caches for future testcase-generation tools.
+__pycache__/
+*.py[cod]
