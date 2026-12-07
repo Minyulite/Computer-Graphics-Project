@@ -30,6 +30,7 @@ struct RayQueryResult {
 struct RaySceneStatistics {
     std::uint32_t vertices = 0, triangles = 0;
     VkDeviceSize storage_bytes = 0, scratch_bytes = 0, temporary_bytes = 0;
+    VkDeviceSize geometry_bytes = 0;
     double upload_ms = 0, blas_ms = 0, tlas_ms = 0, wall_ms = 0;
 };
 // Immutable one-mesh BLAS + one identity-instance TLAS. The context must
@@ -42,6 +43,8 @@ public:
     RayScene& operator=(const RayScene&) = delete;
     const RaySceneStatistics& statistics() const;
     VkAccelerationStructureKHR tlas() const;
+    VkDescriptorBufferInfo vertex_data() const; // vec4 FP32 records.
+    VkDescriptorBufferInfo index_data() const; // Flat uint32 indices, three per face.
     RayQueryResult trace(std::span<const Ray> rays, const std::filesystem::path& shader,
                           const RayQueryOptions& options = {}) const;
 private:

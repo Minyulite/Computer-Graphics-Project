@@ -24,6 +24,9 @@ Checkpoint 7 adds `--heatmap --interactive` for the live slice slider; see
 [slider instructions](SLIDER.md), including the separate development build.
 Checkpoint 8 adds `--ray-query-check` for GPU acceleration-structure builds
 and intersection diagnostics; see [ray-query instructions](RAY_QUERY.md).
+Checkpoint 9 adds `--paper-base` and `--heatmap --method paper_base`, including
+the live slider. See [paper-base instructions](PAPER_BASE.md) for commands and
+the uncorrected method's measured numerical limitations.
 
 ## Build and run on Windows
 

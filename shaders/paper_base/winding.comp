@@ -1,0 +1,66 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+#include "common/solid_angle_fp32.glsl"
+layout(local_size_x=64) in;
+layout(set=0,binding=0) uniform accelerationStructureEXT scene;
+layout(set=0,binding=1,std430) readonly buffer Vertices { vec4 vertices[]; };
+layout(set=0,binding=2,std430) readonly buffer Edges { uvec4 edges[]; };
+layout(set=0,binding=3,std430) readonly buffer Queries { vec4 queries[]; };
+struct Sample { vec4 winding; uvec4 counts; };
+layout(set=0,binding=4,std430) buffer Results { Sample results[]; };
+layout(push_constant) uniform Parameters {
+    vec4 direction;
+    uint base,count,edge_base,edge_count;
+    uint total_edges,candidate_limit;
+    float t_max,epsilon;
+} p;
+
+void main() {
+    uint lane=gl_GlobalInvocationID.x;
+    if (lane>=p.count) return;
+    uint index=p.base+lane;
+    vec3 q=queries[index].xyz;
+    Sample state;
+    if (p.edge_base==0) {
+        state=Sample(vec4(0,0,invalid_angle(),uintBitsToFloat(0x7f800000u)),uvec4(0));
+        rayQueryEXT ray;
+        rayQueryInitializeEXT(ray,scene,gl_RayFlagsNoOpaqueEXT,0xff,q,0.0,p.direction.xyz,p.t_max);
+        while (rayQueryProceedEXT(ray)) {
+            if (rayQueryGetIntersectionTypeEXT(ray,false)!=gl_RayQueryCandidateIntersectionTriangleEXT) {
+                state.counts.w|=2u; continue;
+            }
+            if (state.counts.x+state.counts.y==p.candidate_limit) {
+                state.counts.w|=1u; rayQueryTerminateEXT(ray); break;
+            }
+            if (rayQueryGetIntersectionFrontFaceEXT(ray,false)) ++state.counts.y;
+            else ++state.counts.x;
+            vec2 uv=rayQueryGetIntersectionBarycentricsEXT(ray,false);
+            float smallest=min(min(uv.x,uv.y),1-uv.x-uv.y);
+            state.winding.w=min(state.winding.w,smallest);
+            if (smallest<=p.epsilon) { ++state.counts.z; state.counts.w|=8u; }
+            if (rayQueryGetIntersectionTEXT(ray,false)==0) state.counts.w|=16u;
+            // Do not confirm: every crossing must remain visible.
+        }
+    } else state=results[index];
+    bool valid=true;
+    vec3 apex=unit_direction(-p.direction.xyz,valid);
+    for (uint i=0;i<p.edge_count;++i) {
+        uvec4 edge=edges[p.edge_base+i];
+        // Reverse M's directed edge so the closing triangle cancels it.
+        vec3 b=unit_direction(vertices[edge.y].xyz-q,valid);
+        vec3 c=unit_direction(vertices[edge.x].xyz-q,valid);
+        float contribution=valid ? float(edge.z)*solid_angle_directions(apex,b,c) : invalid_angle();
+        if (isnan(contribution) || isinf(contribution)) state.counts.w|=4u;
+        precise float adjusted=contribution-state.winding.y;
+        precise float updated=state.winding.x+adjusted;
+        precise float correction=(updated-state.winding.x)-adjusted;
+        state.winding.x=updated; state.winding.y=correction;
+    }
+    if (p.edge_base+p.edge_count==p.total_edges) {
+        const float inv_four_pi=0.07957747154594766788;
+        state.winding.z=float(int(state.counts.x)-int(state.counts.y))-state.winding.x*inv_four_pi;
+        if ((state.counts.w & ~8u)!=0) state.winding.z=invalid_angle();
+    }
+    results[index]=state;
+}

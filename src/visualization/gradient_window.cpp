@@ -210,7 +210,7 @@ public:
     void replace_field(HeatmapData next) {
         validate_heatmap(next);
         if (next.resolution != heatmap->resolution || next.physical_extent != heatmap->physical_extent ||
-            next.comparison != heatmap->comparison || next.primary_fp64 != heatmap->primary_fp64) {
+            next.comparison != heatmap->comparison || next.primary_fp64 != heatmap->primary_fp64 || next.paper_base!=heatmap->paper_base) {
             throw std::runtime_error("Interactive heatmap geometry or precision changed unexpectedly.");
         }
         // The previous frame must finish reading this host-visible field before
@@ -519,7 +519,8 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
     if (prepare) {
         heatmap = prepare(context);
         validate_heatmap(*heatmap);
-        const auto caption = heatmap->comparison ? L"Winding heatmap - FP32 | FP64 - Escape to close" :
+        const auto caption = heatmap->paper_base ? (heatmap->comparison ? L"Paper base (uncorrected) | FP64 brute force - Escape to close" : L"Paper base (uncorrected) - Escape to close") :
+                             heatmap->comparison ? L"Winding heatmap - FP32 | FP64 - Escape to close" :
                              heatmap->primary_fp64 ? L"Winding heatmap - FP64 - Escape to close" :
                                                     L"Winding heatmap - FP32 - Escape to close";
         if (!SetWindowTextW(window.handle, caption)) throw std::runtime_error("Cannot set heatmap window title.");
@@ -538,7 +539,7 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
     std::wstring previous_caption;
     const auto caption = [&](bool calculating) {
         std::wostringstream text;
-        text << std::setprecision(6) << L"Live winding - requested " << window.requested_offset;
+        text << std::setprecision(6) << (heatmap->paper_base ? L"Live paper_base (uncorrected) - requested " : L"Live winding - requested ") << window.requested_offset;
         if (statistics.completed) text << L" | displayed " << statistics.displayed_offset;
         text << (calculating ? L" | calculating" : L" | ready") << L" | arrows / R / Escape";
         const auto next = text.str();

@@ -4,6 +4,7 @@
 #include <array>
 #include <functional>
 #include <vector>
+#include <memory>
 
 namespace winding {
 // Each field is row-major, with row zero at the negative-v side of the slice.
@@ -14,6 +15,9 @@ struct HeatmapData {
     std::vector<float> values; // Primary field, optionally followed by FP64.
     bool comparison = false;
     bool primary_fp64 = false;
+    bool paper_base = false;
+    // Released before the window's Vulkan context, after renderer teardown.
+    std::shared_ptr<void> resource_owner;
     bool slider = false;
     std::uint32_t slider_position = 0; // 0..65535, display only.
 };

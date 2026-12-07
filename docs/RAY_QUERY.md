@@ -2,8 +2,9 @@
 
 The application now builds a triangle acceleration structure on Vulkan and
 uses a compute shader to inspect ray intersections. This is the intersection
-foundation for the paper's algorithm. Winding heatmaps still use brute force;
-the boundary contribution and robustness methods are later checkpoints.
+foundation for the paper's algorithm. [Checkpoint 9](PAPER_BASE.md) adds the
+boundary contribution and uncorrected winding heatmaps; the original robustness
+method and retries remain later work. This page describes the raw diagnostic.
 
 ## Run the analytic self-check
 
@@ -68,8 +69,10 @@ after the BLAS submission completes. The TLAS is destroyed before its BLAS.
 GPU submissions upload geometry, build the BLAS, then build the TLAS. Barriers
 cover transfer writes to AS input reads, BLAS writes and scratch reuse before
 TLAS construction, and completed AS writes before compute traversal. Fences
-complete each submission. Temporary geometry and staging buffers are released
-after the builds; the scene's BLAS/TLAS remain available for repeated traces.
+complete each submission. Staging, instance, and scratch buffers are released
+after the builds. Since checkpoint 9 the scene retains its vertex/index buffers
+for shader access, alongside the BLAS/TLAS, for repeated evaluations. Retained
+geometry bytes are reported separately from AS storage and temporary buffers.
 
 The implementation dynamically loads the required KHR device entry points.
 It uses the already-enabled `accelerationStructure`, `bufferDeviceAddress`, and
@@ -113,8 +116,8 @@ the candidate cap, with at most 64 rays by default and a nominal budget of
 all internal BVH work or a guaranteed GPU execution time.
 
 An integer signed-crossing sum alone is insufficient for generalized winding
-on open meshes. The paper's boundary-cone term and its correction are still
-missing. There is no retry or fallback policy in this diagnostic.
+on open meshes. Use checkpoint 9's `--paper-base` to include boundary cones.
+There is no winding correction, retry, or fallback policy in this diagnostic.
 
 ## Timing and verification
 

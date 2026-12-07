@@ -1,64 +1,101 @@
 # Project handoff
 
-Updated 2026-12-07. Check Git status and recent commits before resuming; these
-notes describe the state at the end of checkpoint 8 development.
+Updated 2026-12-07 after checkpoint 9. Check Git status/history before resuming.
+
+## Git and user preferences
 
 - Branch: `feat/coding`.
-- Checkpoint 5 commit: `bf5815a`, `feat: add Vulkan brute-force winding numbers`.
-- Checkpoint 6 commit: `86b4c98`, `feat: add winding-number heatmap viewer`.
-  The user explicitly approved that exact title before the commit was made.
-- Checkpoint 7 commit: `e21776e`, `feat: add interactive winding slice slider`.
-  The user approved the exact title before it was committed. Future commit
-  titles still require the user's approval.
-- Checkpoint 8: GPU BLAS/TLAS builds and all-hit compute ray queries are
-  implemented and tested. The user approved committing them as
-  `feat: add Vulkan acceleration structures and ray queries`; consult Git
-  history for the commit hash. Run the new self-check with
-  `build/msvc/bin/Release/winding_lab.exe --ray-query-check --validation`.
-  `--case PATH` adds raw 8 x 4 slice intersection diagnostics, not winding.
-- All 18 enabled CTests passed in the standard Release and separate Debug
-  builds. The three primary case diagnostics and SPIR-V validation passed.
-  See `docs/RAY_QUERY.md`. The standard Debug viewer was initially running
-  and was left alone. After it exited, the standard Debug build was updated
-  and its analytic self-check passed with zero validation errors/warnings.
-  Normal Debug and Release paths now have checkpoint 8. The separate Debug
-  build also has it; that separate folder's Release remains at checkpoint 7.
-- The standard Debug executable was running and locked during development.
-  The user subsequently stopped it. The regular `build/msvc/bin/Debug`
-  executable was then rebuilt, its interactive-case smoke test passed, and
-  its shader deployment matched the verified separate build. The separate
-  `build/slider-msvc/bin/Debug` and `build/slider-msvc/bin/Release` builds
-  remain available; the regular Debug path can now be used again.
-  The first failed link had deployed the new shader beside the old binary;
-  its checkpoint 6 shader was restored atomically from the committed source
-  and hash-verified. The successful rebuild replaced both binary and shader
-  with the checkpoint 7 versions using the new 64-byte parameters.
-- All 15 enabled CTests passed in both configurations in that separate build.
-  Numerical, static-window, interactive input, cancellation, and geometry tests
-  reported zero Vulkan validation errors/warnings. See `docs/SLIDER.md`.
-- Current live mode: `--heatmap --interactive --case PATH --resolution 64 36`.
-  Drag the bottom slider; arrows move; R/Home restores the original plane.
-  FP64 remains a separate static/reference operation. No 1080p performance
-  target has been established.
-- Captures: `results/checkpoint7-initial.png` and
-  `results/checkpoint7-slider.png` are lossless PNG encodings of GPU PPM
-  captures. The final CSV `results/checkpoint7-slider.csv` was checked against
-  the octahedron outside plane at FP32-rounded `z=2.2`.
+- Checkpoint 5: `bf5815a`, `feat: add Vulkan brute-force winding numbers`.
+- Checkpoint 6: `86b4c98`, `feat: add winding-number heatmap viewer`.
+- Checkpoint 7: `e21776e`, `feat: add interactive winding slice slider`.
+- Checkpoint 8: `bd9b020`,
+  `feat: add Vulkan acceleration structures and ray queries`.
+  The user approved this exact title; the commit was made before checkpoint 9.
+- Checkpoint 9 is implemented and verified, but uncommitted. Approval of a new
+  commit title is required before committing it. Do not infer approval from the
+  earlier checkpoint 8 title.
+- Use the standard `build/msvc/bin/Debug/winding_lab.exe` path in instructions.
+  Both standard Debug and Release builds include checkpoint 9. No executable
+  was left running after the verification runs. Historical `build/slider-msvc`
+  output is older; it was only a workaround for an earlier locked executable.
+- Work incrementally. Do not infer authorization to implement every remaining
+  research feature from an instruction to finish a checkpoint.
 
-The research remains Vulkan brute force versus the paper's robust method,
-and that robust method versus bounded barycentric ray retries. All timed
-winding methods run on Vulkan. FP64 brute force is a validated numerical
-reference, not another main research comparison. Same effective FP32-rounded
-inputs are promoted for its calculations.
+## Current implementation
 
-Outstanding algorithm work: the paper's winding formulation and boundary
-contribution, the original robustness correction, bounded retries and fallback,
-distance-based near-surface exclusion, numerical evaluation, and full-workload
-performance measurements. The next checkpoint's scope should be agreed before
-starting it; do not infer authorization for the entire remaining project.
+Checkpoints 1-8 provide Vulkan/device setup, validated OBJ/JSON/CSV inputs,
+compute smoke checks, a compute-image window, FP32 and optional FP64 Vulkan
+brute force, static/paired heatmaps, a live slice slider, and static BLAS/TLAS
+with all-hit compute ray queries.
 
-Existing testcase concerns in `testcases/REVIEW_NOTES.md` remain deferred by
-the user. In particular, the saved edge/vertex CSV samples are not the aligned
-ray stress set, unwelding alone preserves triangle geometry, fractional open
-references need validation, and resolution variants alter physical extent.
-Do not regenerate or change those datasets as part of UI work.
+Checkpoint 9 adds the **uncorrected base formula**, `paper_base`: signed ray
+crossings minus boundary-cone winding. Indexed directed-edge imbalance and
+multiplicity are preserved, including unwelded/non-manifold inputs. A persistent
+`PaperEvaluator` caches geometry, AS, boundary, and pipeline across live updates.
+The window owns its GPU producer so it dies before the Vulkan context.
+
+Commands from the repository root:
+
+```powershell
+cmake --build --preset debug
+.\build\msvc\bin\Debug\winding_lab.exe --paper-base --case testcases/02-edge-vertex/case.json --compare-fp64
+.\build\msvc\bin\Debug\winding_lab.exe --heatmap --method paper_base --case testcases/02-edge-vertex/case.json --resolution 64 36 --compare-fp64
+.\build\msvc\bin\Debug\winding_lab.exe --heatmap --method paper_base --interactive --case testcases/02-edge-vertex/case.json --resolution 64 36
+```
+
+`--heatmap` without `--method` still uses brute force. The original paper
+robustness correction and our retry variant are **not implemented**. Do not
+label `paper_base` as `paper_robust`. All timed winding methods run on Vulkan.
+FP64 brute force remains a numerical reference on promoted effective FP32 inputs,
+not another main research comparison. See `docs/PAPER_BASE.md` for the formula,
+CSV flags, timing scope, and run instructions.
+
+## Verification and unresolved numerical issues
+
+- Standard Debug and Release builds passed. All 23 enabled CTests pass in each
+  configuration (the two initially failing Debug fixtures passed after fixing
+  test state reset and capture-directory setup). GPU/window runs reported zero
+  Vulkan validation errors/warnings. New paper-base and modified heatmap SPIR-V
+  passed `spirv-val --target-env vulkan1.3`.
+- Independent test-only CPU double `atan2` checks cover fractional open/closed,
+  reversed/weighted, unwelded and seeded random soups. Tests also cover partial
+  groups, tiled accumulation, cancellation/reuse, output guards, invalid inputs,
+  candidate truncation and cone singularity. UI integration checks cover paired
+  paper/reference and live resize/slider/capture. Six invalid CLI combinations
+  were rejected. Debug/Release paired CSVs matched FP64 and final slider CSVs
+  contained 576 zero-valued points on the outside plane at effective `z=2.2`.
+- All 240 typical and 1,000 edge/vertex saved samples passed raw expected-value
+  checks and agreed with GPU FP64. These saved samples do not certify robustness.
+- **Large unwelded primary case fails**: 239/240 finite results, finite-pair MAE
+  about `5.085e-5`, max error `0.003735`, classification agreement `99.5833%`.
+  One singular cone is NaN. The CLI correctly failed the saved-sample gate and
+  exported `results/checkpoint9-unwelded.csv`. Do not hide this limitation.
+- A 32 x 18 small-hole slice had MAE `3.123e-6` and max error `0.0001655`.
+  A 32 x 18 shrunken-soup-0.7 slice had MAE `1.478e-4`, max error `0.003505`,
+  and **no warning flags**. Both classified identically to FP64. Finite cone
+  error needs investigation alongside the original paper correction. Barycentric
+  warnings cannot detect all cone errors or entirely omitted ray hits.
+- NaNs are magenta; palette clips only displayed finite values. Exports and
+  numerical metrics retain raw values. Slice comparison exits are diagnostic;
+  a zero exit does not certify accuracy. No near-surface distance exclusion yet.
+- Lossless GPU-capture conversions were inspected: `results/checkpoint9-pair.png`,
+  `checkpoint9-shrunken-soup.png`, and `checkpoint9-slider.png`. Raw PPMs/CSVs/logs
+  are under ignored `results/` and `build/msvc/tests/paper-captures/{Debug,Release}`.
+- Conservative tiles and per-tile CPU fence waits prioritize correctness and
+  cancellation. No 1080p/16.6 ms, warm speedup, or 256 MiB overhead claim is valid.
+
+## Next work
+
+Implement and independently verify the paper's original local robustness
+correction and investigate finite cone precision on large boundaries. Then add
+bounded direction retries with recomputed cones and a defined fallback. Remaining
+evaluation work includes distance-based surface exclusion, paired research
+method views, error maps, fair warm GPU timing, memory accounting, and final
+full-workload measurements. Existing live mode is a preview, not a certified
+full-resolution real-time result.
+
+The user has deferred dataset changes; do not regenerate or edit testcases.
+`testcases/REVIEW_NOTES.md` records concerns: saved CSVs are not the aligned-ray
+stress set; unwelding preserves geometry; fractional cases need references;
+and resolution variants change physical extents. The new measured limitations
+are recorded here and in `docs/PAPER_BASE.md`, with testcase files untouched.

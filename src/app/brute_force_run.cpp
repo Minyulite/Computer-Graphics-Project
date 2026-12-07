@@ -14,11 +14,11 @@ const char* name(Precision precision) { return precision == Precision::fp64 ? "F
 std::filesystem::path shader(const std::filesystem::path& directory, Precision precision) {
     return directory / (precision == Precision::fp64 ? "brute_force_fp64.comp.spv" : "brute_force_fp32.comp.spv");
 }
-void report(const BruteForceResult& result, Precision precision, std::ostream& output) {
+void report(const BruteForceResult& result, Precision precision, std::ostream& output,const char* method="brute force") {
     double minimum = std::numeric_limits<double>::infinity(), maximum = -minimum;
     std::size_t finite = 0;
     for (double w : result.values) if (std::isfinite(w)) { minimum = std::min(minimum, w); maximum = std::max(maximum, w); ++finite; }
-    output << std::setprecision(10) << "\nVulkan brute force " << name(precision) << ": " << result.values.size() << " queries, " << result.dispatches << " dispatches"
+    output << std::setprecision(10) << "\nVulkan " << method << ' ' << name(precision) << ": " << result.values.size() << " queries, " << result.dispatches << " dispatches"
            << "\nFinite values: " << finite << ", non-finite values: " << result.values.size() - finite;
     if (finite) output << "\nFinite winding range: [" << minimum << ", " << maximum << ']';
     output << "\nGPU upload + initialization: " << result.upload_ms << " ms"
@@ -46,17 +46,20 @@ bool compare(std::span<const double> values, std::span<const double> reference, 
 }
 } // namespace
 
-BruteForceRunResult run_brute_force(const VulkanContext& context, const TestCase& testcase, const Mesh& mesh,
+WindingRunResult run_winding(const VulkanContext& context, const TestCase& testcase, const Mesh& mesh,
                      std::span<const ExpectedSample> expected, const std::filesystem::path& shader_directory,
-                     const BruteForceRunOptions& options, std::ostream& requested_output) {
+                     const WindingRunOptions& options, std::ostream& requested_output) {
     std::ostringstream discarded;
     std::ostream& output = options.quiet ? discarded : requested_output;
     const auto checkpoint = [&] { if (options.keep_going && !options.keep_going()) throw BruteForceCancelled(); };
     checkpoint();
+    const bool paper=options.method==WindingMethod::paper_base;
+    const char* label=paper ? "Paper-base" : "Brute-force";
+    if (paper && options.precision!=Precision::fp32) throw std::runtime_error("Paper-base uses FP32; use --compare-fp64 for its brute-force reference.");
     if ((options.precision == Precision::fp64 || options.compare_fp64) && !context.device_info().shader_float64) {
         throw std::runtime_error("FP64 was requested, but this device does not support shaderFloat64.");
     }
-    BruteForceRunResult result;
+    WindingRunResult result;
     auto& queries = result.queries;
     if (options.slice) {
         auto slice = testcase.slice;
@@ -74,24 +77,48 @@ BruteForceRunResult run_brute_force(const VulkanContext& context, const TestCase
             for (std::uint32_t column = 0; column < slice.resolution[0]; ++column)
                 queries.push_back(fp32_coordinates(slice_point(slice, column, row)));
         }
-        output << "\nBrute-force slice: " << slice.resolution[0] << " x " << slice.resolution[1]
+        output << '\n' << label << " slice: " << slice.resolution[0] << " x " << slice.resolution[1]
                << " (same physical extent and slice axes as the manifest).\n";
     } else {
         if (expected.empty()) throw std::runtime_error("No saved expected samples; choose --slice, optionally with --resolution W H.");
         queries.reserve(expected.size());
         for (const auto& sample : expected) queries.push_back(fp32_coordinates(sample.position));
-        output << "\nBrute-force saved samples: " << queries.size() << '\n';
+        output << '\n' << label << " saved samples: " << queries.size() << '\n';
     }
     output << "Effective coordinates: vertices and queries rounded to FP32; FP64 promotes those same inputs.\n"
-           << "Batch limits: 256 queries x 1024 faces; each query still sums every face.\n"
            << "This is a correctness checkpoint; these timings are not an interactive frame benchmark.\n"
            << "Near-surface distance exclusion is not implemented yet (manifest distance: " << testcase.surface_exclusion_distance << ").\n" << std::flush;
     BruteForceOptions compute_options;
     compute_options.precision = options.precision;
     compute_options.keep_going = options.keep_going;
     auto& primary = result.primary;
-    primary = brute_force(context, mesh, queries, shader(shader_directory, options.precision), compute_options);
-    report(primary, options.precision, output);
+    if (paper) {
+        std::unique_ptr<PaperEvaluator> temporary;
+        auto* evaluator=options.paper_evaluator;
+        if (!evaluator) { temporary=std::make_unique<PaperEvaluator>(context,mesh,shader_directory/"paper_base.comp.spv"); evaluator=temporary.get(); }
+        const auto& statistics=evaluator->statistics();
+        output<<"Paper-base (uncorrected): signed ray crossings minus the boundary-cone contribution.\n"
+              <<"Boundary: "<<statistics.edge_records<<" records, oriented multiplicity |B| = "<<statistics.oriented_edges
+              <<"; CPU extraction: "<<statistics.boundary_ms<<" ms\n"
+              <<"GPU BLAS/TLAS builds: "<<statistics.scene.blas_ms<<" / "<<statistics.scene.tlas_ms
+              <<" ms; edge upload: "<<statistics.edge_upload_ms<<" ms; total setup wall: "<<statistics.setup_ms<<" ms\n";
+        PaperOptions paper_options;
+        paper_options.direction=testcase.ray_direction; paper_options.keep_going=options.keep_going;
+        if (testcase.retry) paper_options.barycentric_epsilon=static_cast<float>(testcase.retry->barycentric_epsilon);
+        auto calculated=evaluator->evaluate(queries,paper_options);
+        primary=std::move(calculated.field); result.paper_diagnostics=std::move(calculated.diagnostics);
+        std::size_t warnings=0, invalid=0;
+        for (const auto& item : result.paper_diagnostics) {
+            if (item.flags&8U) ++warnings;
+            if (item.flags & ~8U) ++invalid;
+        }
+        output<<"Paper-base diagnostic samples: "<<warnings<<" with near-edge ray warnings, "<<invalid<<" with invalid/truncated/surface flags.\n"
+              <<"The paper's local auxiliary-mesh correction is not implemented yet; warning values remain raw.\n";
+    } else {
+        output<<"Batch limits: 256 queries x 1024 faces; each query still sums every face.\n";
+        primary=brute_force(context,mesh,queries,shader(shader_directory,options.precision),compute_options);
+    }
+    report(primary, options.precision, output,paper ? "paper_base (uncorrected)" : "brute force");
     bool samples_passed = true;
     std::vector<double> reference;
     if (!options.slice) {
@@ -112,7 +139,7 @@ BruteForceRunResult run_brute_force(const VulkanContext& context, const TestCase
         }
         // Diagnostic only: slices can contain surface queries. Do not hide them
         // or turn this raw comparison into the final experiment's accuracy gate.
-        (void)compare(primary.values, fp64->values, testcase.classification_threshold, "FP32 versus FP64", output);
+        (void)compare(primary.values, fp64->values, testcase.classification_threshold, paper ? "Paper-base versus FP64 brute force" : "FP32 versus FP64", output);
     }
     if (options.output) {
         write_winding_csv(*options.output, result);
@@ -122,16 +149,23 @@ BruteForceRunResult run_brute_force(const VulkanContext& context, const TestCase
     return result;
 }
 
-void write_winding_csv(const std::filesystem::path& path, const BruteForceRunResult& result) {
+void write_winding_csv(const std::filesystem::path& path, const WindingRunResult& result) {
     if (result.queries.size() != result.primary.values.size() ||
         (result.fp64 && result.fp64->values.size() != result.queries.size())) throw std::runtime_error("CSV query/value counts disagree.");
     std::ofstream csv(path);
     if (!csv) throw std::runtime_error("Cannot create output CSV: " + path.string());
-    csv << std::setprecision(17) << "x,y,z,w" << (result.fp64 ? ",w_fp64\n" : "\n");
+    const bool paper=!result.paper_diagnostics.empty();
+    if (paper && result.paper_diagnostics.size()!=result.queries.size()) throw std::runtime_error("CSV paper diagnostic counts disagree.");
+    csv << std::setprecision(17) << "x,y,z,w" << (result.fp64 ? ",w_fp64" : "")
+        << (paper ? ",paper_flags,back_hits,front_hits,near_edge_hits\n" : "\n");
     for (std::size_t i = 0; i < result.queries.size(); ++i) {
         const auto& q = result.queries[i];
         csv << q[0] << ',' << q[1] << ',' << q[2] << ',' << result.primary.values[i];
         if (result.fp64) csv << ',' << result.fp64->values[i];
+        if (paper) {
+            const auto& d=result.paper_diagnostics[i];
+            csv<<','<<d.flags<<','<<d.back_hits<<','<<d.front_hits<<','<<d.near_edge_hits;
+        }
         csv << '\n';
     }
     csv.close();

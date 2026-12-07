@@ -51,6 +51,7 @@ void run_ray_query_check(const VulkanContext& context, const std::filesystem::pa
            << "\nGPU geometry upload: " << s.upload_ms << " ms; BLAS build: " << s.blas_ms << " ms; TLAS build: " << s.tlas_ms << " ms"
            << "\nScene build wall time: " << s.wall_ms << " ms"
            << "\nRequested AS storage: " << s.storage_bytes << " bytes; scratch allocation: " << s.scratch_bytes
+           << " bytes; retained vertex/index buffers: " << s.geometry_bytes
            << " bytes; total temporary buffers: " << s.temporary_bytes << " bytes"
            << "\nTrace: " << rays.size() << " rays, " << result.dispatches << " dispatches"
            << "\nGPU ray upload/initialization: " << result.upload_ms << " ms; traversal: " << result.compute_ms << " ms; download: " << result.download_ms << " ms"

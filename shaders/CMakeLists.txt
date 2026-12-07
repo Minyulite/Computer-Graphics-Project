@@ -45,6 +45,17 @@ add_custom_command(
 add_custom_target(winding_ray_query_shader DEPENDS "${ray_query_spv}")
 set(WINDING_RAY_QUERY_SPV "${ray_query_spv}" PARENT_SCOPE)
 
+set(paper_base_spv "${CMAKE_CURRENT_BINARY_DIR}/paper_base.comp.spv")
+add_custom_command(
+    OUTPUT "${paper_base_spv}"
+    COMMAND Vulkan::glslc --target-env=vulkan1.3 -Werror "-I${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/paper_base/winding.comp" -o "${paper_base_spv}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/paper_base/winding.comp" "${CMAKE_CURRENT_SOURCE_DIR}/common/solid_angle_fp32.glsl"
+    VERBATIM
+)
+add_custom_target(winding_paper_base_shader DEPENDS "${paper_base_spv}")
+set(WINDING_PAPER_BASE_SPV "${paper_base_spv}" PARENT_SCOPE)
+
 foreach(precision fp32 fp64)
     set(brute_force_spv "${CMAKE_CURRENT_BINARY_DIR}/brute_force_${precision}.comp.spv")
     set(defines)

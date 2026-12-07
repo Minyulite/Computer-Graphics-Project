@@ -88,6 +88,7 @@ struct RayScene::Impl {
     const VulkanContext& context;
     AccelerationFunctions functions;
     RaySceneStatistics statistics;
+    std::unique_ptr<Buffer> geometry_vertices, geometry_indices;
     // Reverse destruction destroys the TLAS before the BLAS it references.
     std::unique_ptr<AccelerationStorage> blas, top;
     explicit Impl(const VulkanContext& c) : context(c), functions(c.device()) {}
@@ -116,10 +117,12 @@ struct RayScene::Impl {
         for (const auto& p : mesh.vertices) vertices.push_back(pack(p));
         for (const auto& f : mesh.triangles) for (auto i : f) if (i>=vertices.size()) throw std::runtime_error("Ray scene index exceeds vertex count.");
         const VkDeviceSize vertex_bytes = vertices.size()*sizeof(Float4), index_bytes = mesh.triangles.size()*sizeof(Triangle);
-        constexpr VkBufferUsageFlags input_usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+        constexpr VkBufferUsageFlags input_usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
                                                    VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
-        Buffer gpu_vertices(context,vertex_bytes,input_usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        Buffer gpu_indices(context,index_bytes,input_usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        geometry_vertices=std::make_unique<Buffer>(context,vertex_bytes,input_usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        geometry_indices=std::make_unique<Buffer>(context,index_bytes,input_usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        auto& gpu_vertices=*geometry_vertices; auto& gpu_indices=*geometry_indices;
+        statistics.geometry_bytes=vertex_bytes+index_bytes;
         Buffer gpu_instance(context,sizeof(VkAccelerationStructureInstanceKHR),input_usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         if (gpu_instance.device_address()%16) throw std::runtime_error("Acceleration instance address is not 16-byte aligned.");
         VkAccelerationStructureGeometryKHR triangles{};
@@ -173,7 +176,7 @@ struct RayScene::Impl {
         upload.write_bytes(std::as_bytes(std::span(vertices)));
         upload.write_bytes(std::as_bytes(std::span(mesh.triangles)),vertex_bytes);
         upload.write_bytes(std::as_bytes(std::span(&instance,1)),instance_offset);
-        statistics.temporary_bytes = vertex_bytes+index_bytes+sizeof(instance)+scratch.size()+upload.size();
+        statistics.temporary_bytes = sizeof(instance)+scratch.size()+upload.size();
         // Construct after every referenced buffer, so exception cleanup waits
         // for pending commands before any buffer or AS storage can be released.
         Submission submission(context);
@@ -210,6 +213,8 @@ RayScene::RayScene(const VulkanContext& context, const Mesh& mesh) : impl_(std::
 RayScene::~RayScene() = default;
 const RaySceneStatistics& RayScene::statistics() const { return impl_->statistics; }
 VkAccelerationStructureKHR RayScene::tlas() const { return impl_->top->handle; }
+VkDescriptorBufferInfo RayScene::vertex_data() const { return {impl_->geometry_vertices->handle(),0,impl_->geometry_vertices->size()}; }
+VkDescriptorBufferInfo RayScene::index_data() const { return {impl_->geometry_indices->handle(),0,impl_->geometry_indices->size()}; }
 
 RayQueryResult RayScene::trace(std::span<const Ray> rays, const std::filesystem::path& shader_path, const RayQueryOptions& options) const {
     const auto start = std::chrono::steady_clock::now();

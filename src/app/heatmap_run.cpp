@@ -5,10 +5,11 @@
 
 namespace winding {
 namespace {
-HeatmapData display_data(const BruteForceRunResult& result, const std::array<double, 2>& extent, Precision precision) {
+HeatmapData display_data(const WindingRunResult& result, const std::array<double, 2>& extent, Precision precision) {
     HeatmapData data;
     data.resolution = result.resolution; data.physical_extent = extent;
     data.comparison = result.fp64.has_value(); data.primary_fp64 = precision == Precision::fp64;
+    data.paper_base=!result.paper_diagnostics.empty();
     data.values.reserve(result.primary.values.size() * (data.comparison ? 2 : 1));
     const auto append = [&](const auto& values) { for (double value : values) data.values.push_back(static_cast<float>(value)); };
     append(result.primary.values);
@@ -19,12 +20,12 @@ HeatmapData display_data(const BruteForceRunResult& result, const std::array<dou
 
 void run_winding_heatmap(ContextOptions options, ValidationMessages& messages,
     const TestCase& testcase, const Mesh& mesh, std::span<const ExpectedSample> expected,
-    const std::filesystem::path& shader_directory, const BruteForceRunOptions& calculation,
+    const std::filesystem::path& shader_directory, const WindingRunOptions& calculation,
     const GradientOptions& window, bool interactive, bool slider_test) {
     const auto shader = shader_directory / "heatmap.comp.spv";
     if (!interactive) {
         run_heatmap_window(std::move(options), messages, shader, window, [&](const VulkanContext& context) {
-            return display_data(run_brute_force(context, testcase, mesh, expected, shader_directory, calculation, std::cout),
+            return display_data(run_winding(context, testcase, mesh, expected, shader_directory, calculation, std::cout),
                                 testcase.slice.extent, calculation.precision);
         });
         return;
@@ -35,18 +36,30 @@ void run_winding_heatmap(ContextOptions options, ValidationMessages& messages,
     live.exercise_slider = slider_test;
     live.initial.resolution = calculation.resolution.value_or(testcase.slice.resolution);
     live.initial.physical_extent = testcase.slice.extent;
+    live.initial.paper_base=calculation.method==WindingMethod::paper_base;
     const auto count = std::uint64_t{live.initial.resolution[0]} * live.initial.resolution[1];
     // Preview allocations are explicit and bounded, independent of window size.
     if (!count || count > 2073600) throw std::runtime_error("Interactive preview supports at most 1920 x 1080 sample points.");
     live.initial.values.assign(static_cast<std::size_t>(count), std::numeric_limits<float>::quiet_NaN());
-    std::optional<BruteForceRunResult> candidate, displayed;
+    std::optional<WindingRunResult> candidate, displayed;
+    // Only the window's displayed field retains the GPU evaluator. A weak
+    // cache here cannot accidentally keep it alive after the context closes.
+    std::weak_ptr<PaperEvaluator> cached_paper;
     live.evaluate = [&](const VulkanContext& context, double offset, const std::function<bool()>& pump) {
         auto moved = testcase;
         moved.slice = translated_slice(testcase.slice, motion.normal, offset);
         auto computation = calculation;
+        std::shared_ptr<PaperEvaluator> evaluator;
         computation.quiet = true; computation.output.reset(); computation.keep_going = pump;
-        candidate = run_brute_force(context, moved, mesh, {}, shader_directory, computation, std::cout);
-        return display_data(*candidate, testcase.slice.extent, Precision::fp32);
+        if (computation.method==WindingMethod::paper_base) {
+            evaluator=cached_paper.lock();
+            if (!evaluator) { evaluator=std::make_shared<PaperEvaluator>(context,mesh,shader_directory/"paper_base.comp.spv"); cached_paper=evaluator; }
+            computation.paper_evaluator=evaluator.get();
+        }
+        candidate = run_winding(context, moved, mesh, {}, shader_directory, computation, std::cout);
+        auto data=display_data(*candidate,testcase.slice.extent,Precision::fp32);
+        data.resource_owner=std::move(evaluator);
+        return data;
     };
     live.on_display = [&](double offset) {
         displayed = std::move(candidate);

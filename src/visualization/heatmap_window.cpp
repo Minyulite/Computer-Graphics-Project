@@ -21,6 +21,7 @@ void validate_heatmap(const HeatmapData& data) {
     const double aspect = data.physical_extent[0] / data.physical_extent[1];
     if (!std::isfinite(aspect) || aspect <= 0) throw std::runtime_error("Heatmap aspect ratio is not representable.");
     if (data.comparison && data.primary_fp64) throw std::runtime_error("Comparison heatmaps require primary FP32 and secondary FP64.");
+    if (data.paper_base && data.primary_fp64) throw std::runtime_error("Paper-base display requires FP32 values.");
 }
 
 HeatmapParameters heatmap_parameters(const HeatmapData& data, VkExtent2D window) {
@@ -29,7 +30,7 @@ HeatmapParameters heatmap_parameters(const HeatmapData& data, VkExtent2D window)
     const auto pane_width = window.width / panes;
     HeatmapParameters p{};
     p.width = data.resolution[0]; p.height = data.resolution[1]; p.panes = panes;
-    p.primary_fp64 = data.primary_fp64 ? 1U : 0U;
+    p.primary_fp64 = data.paper_base ? 2U : data.primary_fp64 ? 1U : 0U;
     p.slider_enabled = data.slider ? 1U : 0U;
     p.slider_position = data.slider_position;
     const auto slider = slider_geometry(window);

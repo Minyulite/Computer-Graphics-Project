@@ -12,9 +12,21 @@ add_executable(slice_motion_tests slice_motion_tests.cpp)
 target_link_libraries(slice_motion_tests PRIVATE winding_inputs)
 add_test(NAME slice_motion COMMAND slice_motion_tests)
 
+add_executable(boundary_tests boundary_tests.cpp)
+target_link_libraries(boundary_tests PRIVATE winding_inputs)
+add_test(NAME oriented_boundary COMMAND boundary_tests)
+
 # Explicitly opt in: these exercise the real shader, driver, synchronization,
 # readback, and bounds guards and require the project's Vulkan device features.
 if(WINDING_ENABLE_GPU_TESTS)
+    add_executable(paper_base_gpu_tests paper_base_gpu_tests.cpp)
+    target_link_libraries(paper_base_gpu_tests PRIVATE winding_algorithms)
+    add_dependencies(paper_base_gpu_tests winding_paper_base_shader)
+    add_test(NAME paper_base_gpu COMMAND paper_base_gpu_tests "${WINDING_PAPER_BASE_SPV}")
+    set_tests_properties(paper_base_gpu PROPERTIES LABELS gpu TIMEOUT 120)
+    add_test(NAME paper_base_case COMMAND winding_lab --paper-base
+        --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --compare-fp64 --validation)
+    set_tests_properties(paper_base_case PROPERTIES LABELS gpu TIMEOUT 120)
     add_executable(ray_query_gpu_tests ray_query_gpu_tests.cpp)
     target_link_libraries(ray_query_gpu_tests PRIVATE winding_algorithms)
     add_dependencies(ray_query_gpu_tests winding_ray_query_shader)
@@ -35,6 +47,20 @@ if(WINDING_ENABLE_GPU_TESTS)
         set_tests_properties(compute_check_${count} PROPERTIES LABELS gpu TIMEOUT 60)
     endforeach()
     if(WIN32)
+        foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES CMAKE_BUILD_TYPE)
+            file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/${config}")
+        endforeach()
+        add_test(NAME paper_base_heatmap COMMAND winding_lab --heatmap --method paper_base
+            --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --resolution 32 18
+            --compare-fp64 --hidden --frames 2 --validation
+            --capture "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/$<CONFIG>/pair.ppm"
+            --output "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/$<CONFIG>/pair.csv")
+        add_test(NAME paper_base_slider COMMAND winding_lab --heatmap --method paper_base --interactive --slider-test
+            --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --resolution 32 18
+            --hidden --frames 12 --resize-test --validation
+            --capture "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/$<CONFIG>/slider.ppm"
+            --output "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/$<CONFIG>/slider.csv")
+        set_tests_properties(paper_base_heatmap paper_base_slider PROPERTIES LABELS gpu TIMEOUT 120)
         add_executable(interactive_slice_tests interactive_slice_tests.cpp)
         target_link_libraries(interactive_slice_tests PRIVATE winding_visualization)
         add_dependencies(interactive_slice_tests winding_heatmap_shader)
