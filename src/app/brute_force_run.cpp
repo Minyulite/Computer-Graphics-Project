@@ -6,6 +6,7 @@
 #include <limits>
 #include <ostream>
 #include <stdexcept>
+#include <sstream>
 
 namespace winding {
 namespace {
@@ -47,12 +48,16 @@ bool compare(std::span<const double> values, std::span<const double> reference, 
 
 BruteForceRunResult run_brute_force(const VulkanContext& context, const TestCase& testcase, const Mesh& mesh,
                      std::span<const ExpectedSample> expected, const std::filesystem::path& shader_directory,
-                     const BruteForceRunOptions& options, std::ostream& output) {
+                     const BruteForceRunOptions& options, std::ostream& requested_output) {
+    std::ostringstream discarded;
+    std::ostream& output = options.quiet ? discarded : requested_output;
+    const auto checkpoint = [&] { if (options.keep_going && !options.keep_going()) throw BruteForceCancelled(); };
+    checkpoint();
     if ((options.precision == Precision::fp64 || options.compare_fp64) && !context.device_info().shader_float64) {
         throw std::runtime_error("FP64 was requested, but this device does not support shaderFloat64.");
     }
     BruteForceRunResult result;
-    std::vector<Vec3> queries;
+    auto& queries = result.queries;
     if (options.slice) {
         auto slice = testcase.slice;
         if (options.resolution) slice.resolution = *options.resolution;
@@ -64,9 +69,11 @@ BruteForceRunResult run_brute_force(const VulkanContext& context, const TestCase
             throw std::runtime_error("Slice resolution exceeds the storage-buffer limit; use --resolution W H.");
         }
         queries.reserve(static_cast<std::size_t>(count));
-        for (std::uint32_t row = 0; row < slice.resolution[1]; ++row)
+        for (std::uint32_t row = 0; row < slice.resolution[1]; ++row) {
+            if (row % 16 == 0) checkpoint();
             for (std::uint32_t column = 0; column < slice.resolution[0]; ++column)
                 queries.push_back(fp32_coordinates(slice_point(slice, column, row)));
+        }
         output << "\nBrute-force slice: " << slice.resolution[0] << " x " << slice.resolution[1]
                << " (same physical extent and slice axes as the manifest).\n";
     } else {
@@ -81,6 +88,7 @@ BruteForceRunResult run_brute_force(const VulkanContext& context, const TestCase
            << "Near-surface distance exclusion is not implemented yet (manifest distance: " << testcase.surface_exclusion_distance << ").\n" << std::flush;
     BruteForceOptions compute_options;
     compute_options.precision = options.precision;
+    compute_options.keep_going = options.keep_going;
     auto& primary = result.primary;
     primary = brute_force(context, mesh, queries, shader(shader_directory, options.precision), compute_options);
     report(primary, options.precision, output);
@@ -107,19 +115,26 @@ BruteForceRunResult run_brute_force(const VulkanContext& context, const TestCase
         (void)compare(primary.values, fp64->values, testcase.classification_threshold, "FP32 versus FP64", output);
     }
     if (options.output) {
-        std::ofstream csv(*options.output);
-        if (!csv) throw std::runtime_error("Cannot create output CSV: " + options.output->string());
-        csv << std::setprecision(17) << "x,y,z,w" << (fp64 ? ",w_fp64\n" : "\n");
-        for (std::size_t i = 0; i < queries.size(); ++i) {
-            csv << queries[i][0] << ',' << queries[i][1] << ',' << queries[i][2] << ',' << primary.values[i];
-            if (fp64) csv << ',' << fp64->values[i];
-            csv << '\n';
-        }
-        csv.close();
-        if (!csv) throw std::runtime_error("Failed writing output CSV.");
+        write_winding_csv(*options.output, result);
         output << "Winding values saved to " << options.output->string() << '\n';
     }
     if (!samples_passed) throw std::runtime_error("Saved-sample validation failed; inspect the reported raw errors.");
     return result;
+}
+
+void write_winding_csv(const std::filesystem::path& path, const BruteForceRunResult& result) {
+    if (result.queries.size() != result.primary.values.size() ||
+        (result.fp64 && result.fp64->values.size() != result.queries.size())) throw std::runtime_error("CSV query/value counts disagree.");
+    std::ofstream csv(path);
+    if (!csv) throw std::runtime_error("Cannot create output CSV: " + path.string());
+    csv << std::setprecision(17) << "x,y,z,w" << (result.fp64 ? ",w_fp64\n" : "\n");
+    for (std::size_t i = 0; i < result.queries.size(); ++i) {
+        const auto& q = result.queries[i];
+        csv << q[0] << ',' << q[1] << ',' << q[2] << ',' << result.primary.values[i];
+        if (result.fp64) csv << ',' << result.fp64->values[i];
+        csv << '\n';
+    }
+    csv.close();
+    if (!csv) throw std::runtime_error("Failed writing output CSV.");
 }
 } // namespace winding

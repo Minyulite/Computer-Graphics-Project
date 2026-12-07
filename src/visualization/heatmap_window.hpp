@@ -14,17 +14,36 @@ struct HeatmapData {
     std::vector<float> values; // Primary field, optionally followed by FP64.
     bool comparison = false;
     bool primary_fp64 = false;
+    bool slider = false;
+    std::uint32_t slider_position = 0; // 0..65535, display only.
 };
 
 struct HeatmapParameters {
     std::uint32_t width, height, panes, primary_fp64;
     std::uint32_t plot_x, plot_y, plot_width, plot_height;
-    std::uint32_t bar_y, bar_height, font_scale, padding = 0;
+    std::uint32_t bar_y, bar_height, font_scale, slider_enabled;
+    std::uint32_t slider_x, slider_y, slider_width, slider_position;
 };
-static_assert(sizeof(HeatmapParameters) == 48);
+static_assert(sizeof(HeatmapParameters) == 64);
 
 void validate_heatmap(const HeatmapData& data);
 HeatmapParameters heatmap_parameters(const HeatmapData& data, VkExtent2D window);
+struct SliderGeometry { std::uint32_t x, y, width; };
+SliderGeometry slider_geometry(VkExtent2D window);
+
+struct InteractiveHeatmap {
+    HeatmapData initial;
+    double minimum = 0, maximum = 0;
+    bool exercise_slider = false;
+    std::function<HeatmapData(const VulkanContext&, double, const std::function<bool()>&)> evaluate;
+    std::function<void(double)> on_display;
+};
+struct InteractiveHeatmapResult {
+    std::uint32_t completed = 0, cancelled = 0;
+    double displayed_offset = 0;
+};
+InteractiveHeatmapResult run_interactive_heatmap_window(ContextOptions options, ValidationMessages& messages,
+    const std::filesystem::path& shader, const GradientOptions& window, const InteractiveHeatmap& live);
 
 // Prepare runs once after device creation. Subsequent window frames recolor
 // and present those samples; they do not rerun winding-number evaluation.

@@ -108,6 +108,15 @@ void exercise(const winding::VulkanContext& context, const std::filesystem::path
     require(!std::isfinite(result.values[0]) && !std::isfinite(result.values[1]), "Exact vertex/face queries must be marked ambiguous.");
     near(result.values[2], 0, tolerance, "Coplanar point outside triangle");
     for (std::size_t i = 3; i < points.size(); ++i) near(result.values[i], oracle(triangle, points[i]), tolerance, "Near-plane triangle");
+    unsigned pumps = 0;
+    options.keep_going = [&] { return ++pumps < 5; };
+    bool cancelled = false;
+    try { (void)winding::brute_force(context, triangle, points, shader, options); }
+    catch (const winding::BruteForceCancelled&) { cancelled = true; }
+    require(cancelled && pumps == 5, "A completed GPU tile did not yield to cancellation.");
+    options.keep_going = {};
+    result = winding::brute_force(context, triangle, points, shader, options);
+    near(result.values[3], oracle(triangle, points[3]), tolerance, "GPU queue reuse after cancellation");
     options.query_batch = 0;
     rejects([&] { (void)winding::brute_force(context, triangle, points, shader, options); });
     options.query_batch = 257;

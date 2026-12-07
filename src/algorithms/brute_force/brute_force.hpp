@@ -4,6 +4,8 @@
 #include "vulkan/context.hpp"
 #include <filesystem>
 #include <span>
+#include <functional>
+#include <stdexcept>
 
 namespace winding {
 enum class Precision { fp32, fp64 };
@@ -11,6 +13,13 @@ struct BruteForceOptions {
     Precision precision = Precision::fp32;
     std::uint32_t query_batch = 256;
     std::uint32_t face_batch = 1024;
+    // Called on the submitting thread, outside recording/submission and after
+    // completed batches. May process UI input; false discards this whole job.
+    std::function<bool()> keep_going;
+};
+class BruteForceCancelled : public std::runtime_error {
+public:
+    BruteForceCancelled() : std::runtime_error("Brute-force calculation cancelled.") {}
 };
 struct BruteForceResult {
     std::vector<double> values;

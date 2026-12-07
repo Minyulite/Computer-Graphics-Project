@@ -113,6 +113,8 @@ Vec3 fp32_coordinates(const Vec3& value) {
 BruteForceResult brute_force(const VulkanContext& context, const Mesh& mesh, std::span<const Vec3> queries,
                              const std::filesystem::path& shader_path, const BruteForceOptions& options) {
     const auto start = std::chrono::steady_clock::now();
+    const auto checkpoint = [&] { if (options.keep_going && !options.keep_going()) throw BruteForceCancelled(); };
+    checkpoint();
     if (mesh.vertices.empty() || mesh.triangles.empty() || queries.empty()) throw std::runtime_error("Brute force needs vertices, faces, and queries.");
     if (mesh.vertices.size() > UINT32_MAX || mesh.triangles.size() > UINT32_MAX || queries.size() > UINT32_MAX) {
         throw std::runtime_error("Brute-force input exceeds 32-bit indexing.");
@@ -136,14 +138,22 @@ BruteForceResult brute_force(const VulkanContext& context, const Mesh& mesh, std
         throw std::runtime_error("Brute-force buffers or batches exceed device limits; reduce the resolution or mesh size.");
     }
     std::vector<Float4> vertices; vertices.reserve(mesh.vertices.size());
-    for (const auto& v : mesh.vertices) vertices.push_back(pack(v));
+    for (const auto& v : mesh.vertices) {
+        vertices.push_back(pack(v));
+        if (vertices.size() % 1024 == 0) checkpoint();
+    }
     std::vector<Face4> faces; faces.reserve(mesh.triangles.size());
     for (const auto& f : mesh.triangles) {
         for (auto i : f) if (i >= vertices.size()) throw std::runtime_error("Face index exceeds vertex count.");
         faces.push_back({f[0], f[1], f[2], 0});
+        if (faces.size() % 1024 == 0) checkpoint();
     }
     std::vector<Float4> points; points.reserve(queries.size());
-    for (const auto& q : queries) points.push_back(pack(q));
+    for (const auto& q : queries) {
+        points.push_back(pack(q));
+        if (points.size() % 1024 == 0) checkpoint();
+    }
+    checkpoint();
     const auto words = read_spirv(shader_path);
     const auto device = context.device();
     constexpr auto input_usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -225,9 +235,11 @@ BruteForceResult brute_force(const VulkanContext& context, const Mesh& mesh, std
     barrier(job.commands, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
     result.upload_ms = job.finish(context.device_info());
+    checkpoint();
     for (std::size_t q = 0; q < queries.size();) {
         const auto query_count = static_cast<std::uint32_t>(std::min<std::size_t>(options.query_batch, queries.size() - q));
         for (std::size_t f = 0; f < faces.size();) {
+            checkpoint();
             const auto face_count = static_cast<std::uint32_t>(std::min<std::size_t>(options.face_batch, faces.size() - f));
             job.begin();
             barrier(job.commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
@@ -242,6 +254,7 @@ BruteForceResult brute_force(const VulkanContext& context, const Mesh& mesh, std
         }
         q += query_count;
     }
+    checkpoint();
     job.begin();
     // The padding is still from the transfer fill, so make both writers visible.
     barrier(job.commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,

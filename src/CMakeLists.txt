@@ -7,7 +7,7 @@ add_library(winding_vulkan STATIC
 target_include_directories(winding_vulkan PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(winding_vulkan PUBLIC Vulkan::Vulkan)
 
-add_library(winding_inputs STATIC app/testcase.cpp mesh/mesh.cpp)
+add_library(winding_inputs STATIC app/testcase.cpp app/slice_motion.cpp mesh/mesh.cpp)
 target_include_directories(winding_inputs PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(winding_inputs SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
 
@@ -19,7 +19,7 @@ target_link_libraries(winding_visualization PUBLIC winding_vulkan)
 if(WIN32)
     target_link_libraries(winding_visualization PRIVATE user32)
 endif()
-add_executable(winding_lab app/main.cpp app/brute_force_run.cpp)
+add_executable(winding_lab app/main.cpp app/brute_force_run.cpp app/heatmap_run.cpp)
 target_link_libraries(winding_lab PRIVATE winding_vulkan winding_inputs winding_algorithms winding_visualization)
 set_target_properties(winding_lab PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"

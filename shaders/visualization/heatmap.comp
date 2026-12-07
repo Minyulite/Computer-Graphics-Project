@@ -5,7 +5,8 @@ layout(set = 0, binding = 1, std430) readonly buffer Winding { float values[]; }
 layout(push_constant) uniform Parameters {
     uint width, height, panes, primary_fp64;
     uint plot_x, plot_y, plot_width, plot_height;
-    uint bar_y, bar_height, font_scale, padding;
+    uint bar_y, bar_height, font_scale, slider_enabled;
+    uint slider_x, slider_y, slider_width, slider_position;
 } p;
 
 vec3 color(float w) {
@@ -63,6 +64,14 @@ void main() {
             if (glyph(local, ivec2(p.plot_x, labels_y), 6) ||
                 glyph(local, ivec2(int(p.plot_x+p.plot_width)-5*int(p.font_scale), labels_y), 7)) rgb = vec3(0.92);
         }
+    }
+    if (p.slider_enabled != 0 && p.slider_width > 0) {
+        int x = int(pixel.x), y = int(pixel.y);
+        int track_y = int(p.slider_y);
+        int thumb = int(p.slider_x + (p.slider_width-1)*p.slider_position/65535);
+        if (x >= int(p.slider_x) && x < int(p.slider_x+p.slider_width) && abs(y-track_y) <= 2)
+            rgb = vec3(0.35, 0.39, 0.45);
+        if (abs(x-thumb) <= 5 && abs(y-track_y) <= 10) rgb = vec3(0.95);
     }
     imageStore(output_image, ivec2(pixel), vec4(rgb, 1));
 }

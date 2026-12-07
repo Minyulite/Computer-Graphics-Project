@@ -5,6 +5,10 @@
 #include <stdexcept>
 
 namespace winding {
+SliderGeometry slider_geometry(VkExtent2D window) {
+    const auto margin = std::min(24U, window.width / 8);
+    return {margin, window.height - std::min(24U, window.height / 6), window.width - 2*margin};
+}
 void validate_heatmap(const HeatmapData& data) {
     const auto count = std::uint64_t{data.resolution[0]} * data.resolution[1];
     const auto panes = data.comparison ? 2U : 1U;
@@ -23,11 +27,16 @@ HeatmapParameters heatmap_parameters(const HeatmapData& data, VkExtent2D window)
     validate_heatmap(data);
     const auto panes = data.comparison ? 2U : 1U;
     const auto pane_width = window.width / panes;
-    HeatmapParameters p{data.resolution[0], data.resolution[1], panes, data.primary_fp64 ? 1U : 0U,
-                        0, 0, 0, 0, 0, 0, 1};
+    HeatmapParameters p{};
+    p.width = data.resolution[0]; p.height = data.resolution[1]; p.panes = panes;
+    p.primary_fp64 = data.primary_fp64 ? 1U : 0U;
+    p.slider_enabled = data.slider ? 1U : 0U;
+    p.slider_position = data.slider_position;
+    const auto slider = slider_geometry(window);
+    p.slider_x = slider.x; p.slider_y = slider.y; p.slider_width = slider.width;
     if (!pane_width || !window.height) return p;
     const auto header = std::min(32U, window.height / 5);
-    const auto footer = std::min(44U, window.height / 4);
+    const auto footer = std::min(data.slider ? 84U : 44U, window.height / (data.slider ? 3U : 4U));
     const auto margin = std::min(16U, pane_width / 8);
     const auto available_width = pane_width - 2 * margin;
     const auto available_height = window.height - header - footer;

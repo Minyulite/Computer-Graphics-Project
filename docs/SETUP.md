@@ -20,6 +20,8 @@ Checkpoint 5 adds `--brute-force --case PATH`, optional FP64 reference checks,
 and slice CSV export; see [brute-force instructions](BRUTE_FORCE.md).
 Checkpoint 6 adds `--heatmap --case PATH --resolution W H` for winding-number
 images, optional paired precision views, and capture; see [heatmap instructions](HEATMAP.md).
+Checkpoint 7 adds `--heatmap --interactive` for the live slice slider; see
+[slider instructions](SLIDER.md), including the separate development build.
 
 ## Build and run on Windows
 

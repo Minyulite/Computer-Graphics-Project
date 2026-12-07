@@ -4,6 +4,9 @@ The Windows application now shows actual Vulkan winding results as a heatmap.
 It first calculates the slice using checkpoint 5, then opens a resizable window.
 Close the window or press Escape to exit.
 
+[Checkpoint 7](SLIDER.md) adds opt-in `--interactive` slice movement. The
+commands below retain the static single-calculation behavior.
+
 ## Start here
 
 From the repository root in PowerShell:

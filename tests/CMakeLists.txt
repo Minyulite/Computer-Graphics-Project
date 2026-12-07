@@ -8,6 +8,10 @@ target_include_directories(testcase_input_tests SYSTEM PRIVATE "${PROJECT_SOURCE
 add_test(NAME testcase_inputs COMMAND testcase_input_tests
     "${PROJECT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/input-fixtures/$<CONFIG>")
 
+add_executable(slice_motion_tests slice_motion_tests.cpp)
+target_link_libraries(slice_motion_tests PRIVATE winding_inputs)
+add_test(NAME slice_motion COMMAND slice_motion_tests)
+
 # Explicitly opt in: these exercise the real shader, driver, synchronization,
 # readback, and bounds guards and require the project's Vulkan device features.
 if(WINDING_ENABLE_GPU_TESTS)
@@ -22,6 +26,18 @@ if(WINDING_ENABLE_GPU_TESTS)
         set_tests_properties(compute_check_${count} PROPERTIES LABELS gpu TIMEOUT 60)
     endforeach()
     if(WIN32)
+        add_executable(interactive_slice_tests interactive_slice_tests.cpp)
+        target_link_libraries(interactive_slice_tests PRIVATE winding_visualization)
+        add_dependencies(interactive_slice_tests winding_heatmap_shader)
+        add_test(NAME interactive_slice COMMAND interactive_slice_tests "${WINDING_HEATMAP_SPV}"
+            "${CMAKE_CURRENT_BINARY_DIR}/slider-captures/$<CONFIG>/synthetic.ppm")
+        set_tests_properties(interactive_slice PROPERTIES LABELS gpu TIMEOUT 60)
+        add_test(NAME interactive_case COMMAND winding_lab --heatmap --interactive --slider-test
+            --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --resolution 32 18
+            --hidden --frames 12 --resize-test --validation
+            --capture "${CMAKE_CURRENT_BINARY_DIR}/slider-captures/$<CONFIG>/octahedron.ppm"
+            --output "${CMAKE_CURRENT_BINARY_DIR}/slider-captures/$<CONFIG>/octahedron.csv")
+        set_tests_properties(interactive_case PROPERTIES LABELS gpu TIMEOUT 60)
         add_executable(heatmap_window_tests heatmap_window_tests.cpp)
         target_link_libraries(heatmap_window_tests PRIVATE winding_visualization)
         add_dependencies(heatmap_window_tests winding_heatmap_shader)

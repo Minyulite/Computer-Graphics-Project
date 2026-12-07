@@ -1,5 +1,6 @@
 #include "visualization/gradient_window.hpp"
 #include "visualization/heatmap_window.hpp"
+#include "algorithms/brute_force/brute_force.hpp"
 #include "vulkan/buffer.hpp"
 #include "vulkan/check.hpp"
 #include "vulkan/shader.hpp"
@@ -11,6 +12,9 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <chrono>
+#include <iomanip>
+#include <sstream>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -64,6 +68,21 @@ public:
         if (!SetWindowPos(handle, nullptr, 0, 0, rectangle.right - rectangle.left, rectangle.bottom - rectangle.top,
                           SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)) throw std::runtime_error("Cannot resize test window.");
     }
+    void set_offset(double value) {
+        value = std::clamp(value, slider_minimum, slider_maximum);
+        if (value != requested_offset) { requested_offset = value; ++revision; }
+    }
+    void mouse_offset(int x) {
+        const auto geometry = slider_geometry(extent());
+        const double fraction = std::clamp((double(x)-geometry.x)/std::max(1U, geometry.width-1), 0.0, 1.0);
+        set_offset(slider_minimum + fraction*(slider_maximum-slider_minimum));
+    }
+    std::uint32_t slider_position() const {
+        return static_cast<std::uint32_t>(std::lround(65535.0*(requested_offset-slider_minimum)/(slider_maximum-slider_minimum)));
+    }
+    bool slider_enabled = false, dragging = false;
+    double slider_minimum = 0, slider_maximum = 0, requested_offset = 0;
+    std::uint64_t revision = 0;
     HWND handle = nullptr;
     HINSTANCE instance = nullptr;
     bool closed = false;
@@ -78,6 +97,24 @@ private:
         if (self) {
             if (message == WM_CLOSE || (message == WM_KEYDOWN && wparam == VK_ESCAPE)) { self->closed = true; return 0; }
             if (message == WM_SIZE) self->resized = true;
+            if (self->slider_enabled) {
+                const int x = static_cast<short>(LOWORD(lparam)), y = static_cast<short>(HIWORD(lparam));
+                if (message == WM_LBUTTONDOWN) {
+                    const auto geometry = slider_geometry(self->extent());
+                    if (x >= int(geometry.x)-8 && x <= int(geometry.x+geometry.width)+8 && std::abs(y-int(geometry.y)) <= 16) {
+                        self->dragging = true; SetCapture(handle); self->mouse_offset(x); return 0;
+                    }
+                }
+                if (message == WM_MOUSEMOVE && self->dragging) { self->mouse_offset(x); return 0; }
+                if (message == WM_LBUTTONUP && self->dragging) { self->mouse_offset(x); self->dragging = false; ReleaseCapture(); return 0; }
+                if (message == WM_CAPTURECHANGED) self->dragging = false;
+                if (message == WM_KEYDOWN) {
+                    const double step = (self->slider_maximum-self->slider_minimum)/200;
+                    if (wparam == VK_LEFT || wparam == VK_DOWN) { self->set_offset(self->requested_offset-step); return 0; }
+                    if (wparam == VK_RIGHT || wparam == VK_UP) { self->set_offset(self->requested_offset+step); return 0; }
+                    if (wparam == 'R' || wparam == VK_HOME) { self->set_offset(0); return 0; }
+                }
+            }
             if (message == WM_TIMER && wparam == 1) { KillTimer(handle, 1); ShowWindow(handle, SW_RESTORE); return 0; }
         }
         if (message == WM_ERASEBKGND) return 1;
@@ -158,13 +195,31 @@ void image_barrier(VkCommandBuffer command, VkImage image, VkImageLayout old_lay
 
 class ComputeImageRenderer {
 public:
-    ComputeImageRenderer(const VulkanContext& context, const std::filesystem::path& shader, bool verify, const HeatmapData* heatmap = nullptr)
+    ComputeImageRenderer(const VulkanContext& context, const std::filesystem::path& shader, bool verify, HeatmapData* heatmap = nullptr)
         : context(context), device(context.device()), verify(verify), heatmap(heatmap) {
         try { initialize(shader); } catch (...) { cleanup(); throw; }
     }
     ~ComputeImageRenderer() { cleanup(); }
     ComputeImageRenderer(const ComputeImageRenderer&) = delete;
     ComputeImageRenderer& operator=(const ComputeImageRenderer&) = delete;
+
+    void set_slider(std::uint32_t position) {
+        heatmap->slider_position = position;
+        parameters.slider_position = position;
+    }
+    void replace_field(HeatmapData next) {
+        validate_heatmap(next);
+        if (next.resolution != heatmap->resolution || next.physical_extent != heatmap->physical_extent ||
+            next.comparison != heatmap->comparison || next.primary_fp64 != heatmap->primary_fp64) {
+            throw std::runtime_error("Interactive heatmap geometry or precision changed unexpectedly.");
+        }
+        // The previous frame must finish reading this host-visible field before
+        // we overwrite it. Presentation subsequently reads the rendered image.
+        check_result(vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences(field update)");
+        field->write_bytes(std::as_bytes(std::span(next.values)));
+        next.slider = heatmap->slider; next.slider_position = heatmap->slider_position;
+        *heatmap = std::move(next);
+    }
 
     void recreate(VkExtent2D requested) {
         check_result(vkDeviceWaitIdle(device), "vkDeviceWaitIdle(resize)");
@@ -409,7 +464,7 @@ private:
     const VulkanContext& context;
     VkDevice device;
     bool verify;
-    const HeatmapData* heatmap;
+    HeatmapData* heatmap;
     HeatmapParameters parameters{};
     std::unique_ptr<Buffer> field;
     VkExtent2D extent{}, last_extent{};
@@ -431,9 +486,9 @@ private:
     VkFence fence = VK_NULL_HANDLE;
     VkSemaphore available = VK_NULL_HANDLE;
 };
-void run_window(ContextOptions options, ValidationMessages& messages,
+InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& messages,
                  const std::filesystem::path& shader_path, const GradientOptions& settings,
-                 const std::function<HeatmapData(const VulkanContext&)>& prepare = {}) {
+                 const std::function<HeatmapData(const VulkanContext&)>& prepare = {}, const InteractiveHeatmap* live = nullptr) {
     // A batch calculation can take time. Show the window once its field is ready.
     NativeWindow window(prepare ? true : settings.hidden);
     options.instance_extensions = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
@@ -449,6 +504,18 @@ void run_window(ContextOptions options, ValidationMessages& messages,
     VulkanContext context(options, messages);
     context.print_report(std::cout);
     std::optional<HeatmapData> heatmap;
+    if (live) {
+        heatmap = live->initial;
+        heatmap->slider = true;
+        window.slider_enabled = true;
+        window.slider_minimum = live->minimum; window.slider_maximum = live->maximum;
+        heatmap->slider_position = window.slider_position();
+        validate_heatmap(*heatmap);
+        std::cout << "\nLive FP32 slice: offsets [" << live->minimum << ", " << live->maximum << "] world units."
+                  << "\nDrag the bottom slider, use arrow keys, or press R/Home to reset. Escape closes."
+                  << "\nPurple = 0; yellow = 1; magenta = non-finite. Previous results stay visible while updating."
+                  << "\nThis preview recomputes winding values; the full-resolution frame-time target remains unverified.\n";
+    }
     if (prepare) {
         heatmap = prepare(context);
         validate_heatmap(*heatmap);
@@ -463,36 +530,113 @@ void run_window(ContextOptions options, ValidationMessages& messages,
         if (!settings.hidden) ShowWindow(window.handle, SW_SHOW);
     }
     ComputeImageRenderer renderer(context, shader_path, settings.verify || settings.capture.has_value(), heatmap ? &*heatmap : nullptr);
+    InteractiveHeatmapResult statistics;
     std::uint32_t frames = 0;
-    while (!window.closed && (!settings.frames || frames < settings.frames)) {
-        window.poll();
-        if (window.closed) break;
+    std::uint64_t displayed_revision = UINT64_MAX;
+    unsigned exercise_stage = 0;
+    auto last_render = std::chrono::steady_clock::now();
+    std::wstring previous_caption;
+    const auto caption = [&](bool calculating) {
+        std::wostringstream text;
+        text << std::setprecision(6) << L"Live winding - requested " << window.requested_offset;
+        if (statistics.completed) text << L" | displayed " << statistics.displayed_offset;
+        text << (calculating ? L" | calculating" : L" | ready") << L" | arrows / R / Escape";
+        const auto next = text.str();
+        if (next != previous_caption) {
+            if (!SetWindowTextW(window.handle, next.c_str())) throw std::runtime_error("Cannot update slice caption.");
+            previous_caption = next;
+        }
+    };
+    const auto present = [&] {
         const auto size = window.extent();
-        if (size.width == 0 || size.height == 0) { WaitMessage(); continue; }
+        if (size.width == 0 || size.height == 0) return;
         if (window.resized) { renderer.recreate(size); window.resized = false; }
+        if (live) renderer.set_slider(window.slider_position());
         if (!renderer.draw()) window.resized = true;
-        if (frames == renderer.submitted_frames) continue;
+        if (frames == renderer.submitted_frames) return;
         frames = renderer.submitted_frames;
+        last_render = std::chrono::steady_clock::now();
         if (settings.resize_test && frames == 2) window.resize(713, 397);
         if (settings.resize_test && frames == 5) window.resize(1120, 630);
         if (settings.resize_test && !settings.hidden && frames == 7) {
             ShowWindow(window.handle, SW_MINIMIZE);
             if (!SetTimer(window.handle, 1, 100, nullptr)) throw std::runtime_error("Cannot schedule window restore.");
         }
+    };
+    if (live) { caption(true); present(); }
+    while (!window.closed) {
+        window.poll();
+        if (window.closed) break;
+        const bool pending = live && displayed_revision != window.revision;
+        const bool exercise_pending = live && live->exercise_slider && exercise_stage < 2;
+        if (settings.frames && frames >= settings.frames && !pending && !exercise_pending) break;
+        if (pending) {
+            const auto revision = window.revision;
+            const double offset = window.requested_offset;
+            unsigned pumps = 0;
+            const std::function<bool()> pump = [&] {
+                window.poll();
+                // The integration exercise moves the slider again while a
+                // previous request is being evaluated, testing stale rejection.
+                if (live->exercise_slider && exercise_stage == 1 && ++pumps >= 2) {
+                    const auto geometry = slider_geometry(window.extent());
+                    const auto mouse = MAKELPARAM(geometry.x+geometry.width-1, geometry.y);
+                    SendMessageW(window.handle, WM_MOUSEMOVE, MK_LBUTTON, mouse);
+                    SendMessageW(window.handle, WM_LBUTTONUP, 0, mouse);
+                    exercise_stage = 2;
+                }
+                if (window.closed) return false;
+                caption(true);
+                if (window.revision != revision || std::chrono::steady_clock::now()-last_render >= std::chrono::milliseconds(16)) present();
+                return !window.closed && window.revision == revision;
+            };
+            try {
+                if (!pump()) throw BruteForceCancelled();
+                auto next = live->evaluate(context, offset, pump);
+                if (!pump()) throw BruteForceCancelled();
+                renderer.replace_field(std::move(next));
+                displayed_revision = revision;
+                statistics.displayed_offset = offset;
+                ++statistics.completed;
+                if (live->on_display) live->on_display(offset);
+                caption(false);
+            } catch (const BruteForceCancelled&) {
+                ++statistics.cancelled;
+                continue;
+            }
+        }
+        if (window.closed) break;
+        const auto size = window.extent();
+        if (!size.width || !size.height) { WaitMessage(); continue; }
+        present();
+        if (live && live->exercise_slider && exercise_stage == 0 && statistics.completed && frames >= 2) {
+            const auto geometry = slider_geometry(window.extent());
+            SendMessageW(window.handle, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(geometry.x, geometry.y));
+            exercise_stage = 1;
+        }
     }
+    if (live && live->exercise_slider && (statistics.completed < 2 || !statistics.cancelled || statistics.displayed_offset != live->maximum))
+        throw std::runtime_error("Slider exercise did not complete its latest request and cancel stale work.");
     if (settings.resize_test && renderer.recreations < 3) throw std::runtime_error("Resize exercise did not recreate all expected swapchains.");
     if ((settings.verify || settings.capture) && renderer.readback_frames == 0) throw std::runtime_error("No GPU images were read back.");
-    if (settings.capture) { renderer.capture(*settings.capture); std::cout << (heatmap ? "Heatmap" : "Gradient") << " PPM capture: " << settings.capture->string() << '\n'; }
+    if (settings.capture && (!live || statistics.completed)) { renderer.capture(*settings.capture); std::cout << (heatmap ? "Heatmap" : "Gradient") << " PPM capture: " << settings.capture->string() << '\n'; }
     std::cout << (heatmap ? "Heatmap" : "Gradient") << " window finished: " << frames << " frames, " << renderer.recreations
               << " swapchain creations, " << renderer.readback_frames << " GPU images read back";
     if (!heatmap) std::cout << ", " << renderer.verified_frames << " gradient images verified";
     std::cout << ".\n";
+    if (live) {
+        std::cout << "Interactive slice updates: " << statistics.completed << " displayed, " << statistics.cancelled << " cancelled";
+        if (statistics.completed) std::cout << "; last displayed offset: " << statistics.displayed_offset << " world units";
+        else std::cout << "; no completed slice was displayed or exported";
+        std::cout << ".\n";
+    }
+    return statistics;
 }
 } // namespace
 
 void run_gradient_window(ContextOptions options, ValidationMessages& messages,
                          const std::filesystem::path& shader, const GradientOptions& settings) {
-    run_window(std::move(options), messages, shader, settings);
+    (void)run_window(std::move(options), messages, shader, settings);
 }
 
 void run_heatmap_window(ContextOptions options, ValidationMessages& messages,
@@ -500,7 +644,16 @@ void run_heatmap_window(ContextOptions options, ValidationMessages& messages,
                         const std::function<HeatmapData(const VulkanContext&)>& prepare) {
     if (!prepare) throw std::runtime_error("Heatmap window requires a field calculation.");
     if (settings.verify) throw std::runtime_error("Gradient pixel verification requires --gradient.");
-    run_window(std::move(options), messages, shader, settings, prepare);
+    (void)run_window(std::move(options), messages, shader, settings, prepare);
+}
+
+InteractiveHeatmapResult run_interactive_heatmap_window(ContextOptions options, ValidationMessages& messages,
+    const std::filesystem::path& shader, const GradientOptions& settings, const InteractiveHeatmap& live) {
+    if (!live.evaluate || !std::isfinite(live.minimum) || !std::isfinite(live.maximum) ||
+        live.minimum >= 0 || live.maximum <= 0 || !std::isfinite(live.maximum-live.minimum) ||
+        live.initial.comparison || live.initial.primary_fp64 || settings.verify) throw std::runtime_error("Invalid interactive slice configuration.");
+    if (live.exercise_slider && settings.frames < 8) throw std::runtime_error("Slider exercise requires at least eight frames.");
+    return run_window(std::move(options), messages, shader, settings, {}, &live);
 }
 } // namespace winding
 
@@ -512,6 +665,10 @@ void run_gradient_window(ContextOptions, ValidationMessages&, const std::filesys
 void run_heatmap_window(ContextOptions, ValidationMessages&, const std::filesystem::path&, const GradientOptions&,
                         const std::function<HeatmapData(const VulkanContext&)>&) {
     throw std::runtime_error("The heatmap window currently supports Windows. Headless modes remain available.");
+}
+InteractiveHeatmapResult run_interactive_heatmap_window(ContextOptions, ValidationMessages&, const std::filesystem::path&,
+    const GradientOptions&, const InteractiveHeatmap&) {
+    throw std::runtime_error("The interactive heatmap currently supports Windows.");
 }
 } // namespace winding
 #endif
