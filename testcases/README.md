@@ -5,6 +5,10 @@ The three initial case directories contain draft manifests only; their meshes,
 slice settings, and evaluation parameters have not been generated or finalized.
 `case.template.json` illustrates the complete shape of a manifest.
 
+Pending validation and benchmark concerns are recorded in
+[review notes](REVIEW_NOTES.md). Implementation can proceed with the current
+input contract while these testcase refinements are deferred.
+
 ## Triangle mesh: OBJ
 
 Use a simple text subset of Wavefront OBJ:
