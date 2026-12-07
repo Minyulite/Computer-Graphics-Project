@@ -11,8 +11,11 @@ add_library(winding_inputs STATIC app/testcase.cpp mesh/mesh.cpp)
 target_include_directories(winding_inputs PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(winding_inputs SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
 
-add_executable(winding_lab app/main.cpp visualization/gradient_window.cpp)
-target_link_libraries(winding_lab PRIVATE winding_vulkan winding_inputs)
+add_library(winding_algorithms STATIC algorithms/brute_force/brute_force.cpp)
+target_link_libraries(winding_algorithms PUBLIC winding_vulkan)
+
+add_executable(winding_lab app/main.cpp app/brute_force_run.cpp visualization/gradient_window.cpp)
+target_link_libraries(winding_lab PRIVATE winding_vulkan winding_inputs winding_algorithms)
 if(WIN32)
     target_link_libraries(winding_lab PRIVATE user32)
 endif()
@@ -28,12 +31,16 @@ add_custom_target(winding_runtime_shaders
         "${WINDING_COMPUTE_CHECK_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/compute_check.comp.spv"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${WINDING_GRADIENT_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/gradient.comp.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${WINDING_BRUTE_FORCE_fp32_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/brute_force_fp32.comp.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${WINDING_BRUTE_FORCE_fp64_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/brute_force_fp64.comp.spv"
     VERBATIM
 )
-add_dependencies(winding_runtime_shaders winding_shaders winding_gradient_shader)
+add_dependencies(winding_runtime_shaders winding_shaders winding_gradient_shader winding_brute_force_fp32_shader winding_brute_force_fp64_shader)
 add_dependencies(winding_lab winding_runtime_shaders)
 
-foreach(target winding_vulkan winding_inputs winding_lab)
+foreach(target winding_vulkan winding_inputs winding_algorithms winding_lab)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)
     else()

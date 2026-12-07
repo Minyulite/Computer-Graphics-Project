@@ -1,0 +1,121 @@
+#include "app/brute_force_run.hpp"
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <ostream>
+#include <stdexcept>
+
+namespace winding {
+namespace {
+const char* name(Precision precision) { return precision == Precision::fp64 ? "FP64" : "FP32"; }
+std::filesystem::path shader(const std::filesystem::path& directory, Precision precision) {
+    return directory / (precision == Precision::fp64 ? "brute_force_fp64.comp.spv" : "brute_force_fp32.comp.spv");
+}
+void report(const BruteForceResult& result, Precision precision, std::ostream& output) {
+    double minimum = std::numeric_limits<double>::infinity(), maximum = -minimum;
+    std::size_t finite = 0;
+    for (double w : result.values) if (std::isfinite(w)) { minimum = std::min(minimum, w); maximum = std::max(maximum, w); ++finite; }
+    output << std::setprecision(10) << "\nVulkan brute force " << name(precision) << ": " << result.values.size() << " queries, " << result.dispatches << " dispatches"
+           << "\nFinite values: " << finite << ", non-finite values: " << result.values.size() - finite;
+    if (finite) output << "\nFinite winding range: [" << minimum << ", " << maximum << ']';
+    output << "\nGPU upload + initialization: " << result.upload_ms << " ms"
+           << "\nGPU compute (sum of bounded batches): " << result.compute_ms << " ms"
+           << "\nGPU download: " << result.download_ms << " ms"
+           << "\nJob wall time (setup, packing, submission, waits, readback): " << result.wall_ms << " ms\n";
+}
+// All pairs contribute to the denominator. Non-finite pairs count as failed
+// classifications, and prevent a passing numerical check.
+bool compare(std::span<const double> values, std::span<const double> reference, double threshold,
+             const char* label, std::ostream& output) {
+    double total = 0, maximum = 0;
+    std::size_t finite = 0, agreement = 0;
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        if (!std::isfinite(values[i]) || !std::isfinite(reference[i])) continue;
+        const auto error = std::abs(values[i] - reference[i]);
+        total += error; maximum = std::max(maximum, error); ++finite;
+        if ((values[i] > threshold) == (reference[i] > threshold)) ++agreement;
+    }
+    output << label << " (raw; no distance exclusions): " << finite << '/' << values.size() << " finite pairs";
+    if (finite) output << ", MAE = " << total / static_cast<double>(finite) << ", max error = " << maximum;
+    output << ", classification agreement = " << 100.0 * static_cast<double>(agreement) / static_cast<double>(values.size()) << "%\n";
+    return finite == values.size() && total / static_cast<double>(finite) <= 1e-4 &&
+           static_cast<double>(agreement) / static_cast<double>(values.size()) >= .9999;
+}
+} // namespace
+
+void run_brute_force(const VulkanContext& context, const TestCase& testcase, const Mesh& mesh,
+                     std::span<const ExpectedSample> expected, const std::filesystem::path& shader_directory,
+                     const BruteForceRunOptions& options, std::ostream& output) {
+    if ((options.precision == Precision::fp64 || options.compare_fp64) && !context.device_info().shader_float64) {
+        throw std::runtime_error("FP64 was requested, but this device does not support shaderFloat64.");
+    }
+    std::vector<Vec3> queries;
+    if (options.slice) {
+        auto slice = testcase.slice;
+        if (options.resolution) slice.resolution = *options.resolution;
+        const auto count = std::uint64_t{slice.resolution[0]} * slice.resolution[1];
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(context.physical_device(), &properties);
+        if (count > UINT32_MAX || (count + 80) * 16 > properties.limits.maxStorageBufferRange) {
+            throw std::runtime_error("Slice resolution exceeds the storage-buffer limit; use --resolution W H.");
+        }
+        queries.reserve(static_cast<std::size_t>(count));
+        for (std::uint32_t row = 0; row < slice.resolution[1]; ++row)
+            for (std::uint32_t column = 0; column < slice.resolution[0]; ++column)
+                queries.push_back(fp32_coordinates(slice_point(slice, column, row)));
+        output << "\nBrute-force slice: " << slice.resolution[0] << " x " << slice.resolution[1]
+               << " (same physical extent and slice axes as the manifest).\n";
+    } else {
+        if (expected.empty()) throw std::runtime_error("No saved expected samples; choose --slice, optionally with --resolution W H.");
+        queries.reserve(expected.size());
+        for (const auto& sample : expected) queries.push_back(fp32_coordinates(sample.position));
+        output << "\nBrute-force saved samples: " << queries.size() << '\n';
+    }
+    output << "Effective coordinates: vertices and queries rounded to FP32; FP64 promotes those same inputs.\n"
+           << "Batch limits: 256 queries x 1024 faces; each query still sums every face.\n"
+           << "This is a correctness checkpoint; these timings are not an interactive frame benchmark.\n"
+           << "Near-surface distance exclusion is not implemented yet (manifest distance: " << testcase.surface_exclusion_distance << ").\n" << std::flush;
+    BruteForceOptions compute_options;
+    compute_options.precision = options.precision;
+    const auto primary = brute_force(context, mesh, queries, shader(shader_directory, options.precision), compute_options);
+    report(primary, options.precision, output);
+    bool samples_passed = true;
+    std::vector<double> reference;
+    if (!options.slice) {
+        reference.reserve(expected.size());
+        for (const auto& sample : expected) reference.push_back(sample.winding);
+        samples_passed = compare(primary.values, reference, testcase.classification_threshold, "Saved expected samples", output);
+        output << "Saved-sample check " << (samples_passed ? "PASSED" : "FAILED") << ".\n";
+    }
+    std::optional<BruteForceResult> fp64;
+    if (options.compare_fp64) {
+        compute_options.precision = Precision::fp64;
+        fp64 = brute_force(context, mesh, queries, shader(shader_directory, Precision::fp64), compute_options);
+        report(*fp64, Precision::fp64, output);
+        if (!options.slice) {
+            const bool fp64_passed = compare(fp64->values, reference, testcase.classification_threshold, "FP64 versus saved expected samples", output);
+            samples_passed = samples_passed && fp64_passed;
+            output << "FP64 saved-sample check " << (fp64_passed ? "PASSED" : "FAILED") << ".\n";
+        }
+        // Diagnostic only: slices can contain surface queries. Do not hide them
+        // or turn this raw comparison into the final experiment's accuracy gate.
+        (void)compare(primary.values, fp64->values, testcase.classification_threshold, "FP32 versus FP64", output);
+    }
+    if (options.output) {
+        std::ofstream csv(*options.output);
+        if (!csv) throw std::runtime_error("Cannot create output CSV: " + options.output->string());
+        csv << std::setprecision(17) << "x,y,z,w" << (fp64 ? ",w_fp64\n" : "\n");
+        for (std::size_t i = 0; i < queries.size(); ++i) {
+            csv << queries[i][0] << ',' << queries[i][1] << ',' << queries[i][2] << ',' << primary.values[i];
+            if (fp64) csv << ',' << fp64->values[i];
+            csv << '\n';
+        }
+        csv.close();
+        if (!csv) throw std::runtime_error("Failed writing output CSV.");
+        output << "Winding values saved to " << options.output->string() << '\n';
+    }
+    if (!samples_passed) throw std::runtime_error("Saved-sample validation failed; inspect the reported raw errors.");
+}
+} // namespace winding

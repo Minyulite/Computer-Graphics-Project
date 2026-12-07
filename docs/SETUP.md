@@ -16,6 +16,8 @@ submits no compute work.
 Checkpoint 4 adds the optional Windows `--gradient` window; see
 [window instructions](GRADIENT.md). Startup-only and input-inspection modes
 remain available without a window.
+Checkpoint 5 adds `--brute-force --case PATH`, optional FP64 reference checks,
+and slice CSV export; see [brute-force instructions](BRUTE_FORCE.md).
 
 ## Build and run on Windows
 
@@ -82,7 +84,7 @@ Required for this implementation path:
 - A compute queue with valid GPU timestamp support.
 
 FP64 is queried and enabled if supported; it is optional for the FP32 methods.
-A future FP64 reference mode must require it explicitly. Enabling a feature is
+The FP64 brute-force mode requires it explicitly. Enabling a feature is
 separate from querying support, so device creation uses a fresh feature chain
 containing the features needed by this project.
 

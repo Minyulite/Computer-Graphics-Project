@@ -1,0 +1,91 @@
+#version 460
+
+#ifdef USE_FP64
+#extension GL_ARB_gpu_shader_fp64 : require
+#define Real double
+#define Real3 dvec3
+#define Pair dvec2
+const double pi = 3.1415926535897932384626433832795LF;
+#else
+#define Real float
+#define Real3 vec3
+#define Pair vec2
+const float pi = 3.14159265358979323846;
+#endif
+
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, std430) readonly buffer Vertices { vec4 vertices[]; };
+layout(set = 0, binding = 1, std430) readonly buffer Faces { uvec4 faces[]; };
+layout(set = 0, binding = 2, std430) readonly buffer Queries { vec4 queries[]; };
+layout(set = 0, binding = 3, std430) buffer Accumulation { Pair sums[]; };
+layout(push_constant) uniform Parameters {
+    uint query_base;
+    uint query_count;
+    uint face_base;
+    uint face_count;
+    uint total_faces;
+} p;
+
+Real invalid_value() { return Real(uintBitsToFloat(0x7fc00000u)); }
+
+// Scale before taking a norm to avoid squaring very large/small coordinates.
+Real3 unit_direction(Real3 value, inout bool valid) {
+    Real scale = max(max(abs(value.x), abs(value.y)), abs(value.z));
+    if (scale == Real(0) || isinf(scale) || isnan(scale)) { valid = false; return Real3(0); }
+    Real3 scaled = value / scale;
+    return scaled / sqrt(dot(scaled, scaled));
+}
+
+Real angle_atan2(Real y, Real x) {
+#ifdef USE_FP64
+    // GLSL has no double-precision atan intrinsic. Twice use the half-angle
+    // identity, reducing the argument to <= tan(pi/16), then sum atan's series.
+    Real ax = abs(x), ay = abs(y);
+    Real t = min(ax, ay) / max(ax, ay);
+    for (int j = 0; j < 2; ++j) t = t / (Real(1) + sqrt(Real(1) + t * t));
+    Real power = t, angle = t;
+    for (int k = 1; k <= 16; ++k) {
+        power *= -t * t;
+        angle += power / Real(2 * k + 1);
+    }
+    angle *= Real(4);
+    if (ay > ax) angle = pi / Real(2) - angle;
+    if (x < Real(0)) angle = pi - angle;
+    return y < Real(0) ? -angle : angle;
+#else
+    if (x == 0.0) return y < 0.0 ? -pi / 2.0 : pi / 2.0;
+    return atan(y, x);
+#endif
+}
+
+Real solid_angle(uvec3 face, Real3 query) {
+    bool valid = true;
+    Real3 a = unit_direction(Real3(vertices[face.x].xyz) - query, valid);
+    Real3 b = unit_direction(Real3(vertices[face.y].xyz) - query, valid);
+    Real3 c = unit_direction(Real3(vertices[face.z].xyz) - query, valid);
+    if (!valid) return invalid_value();
+    Real numerator = dot(a, cross(b, c));
+    Real denominator = Real(1) + dot(a, b) + dot(b, c) + dot(c, a);
+    // A query on a triangle/edge has no single off-surface winding value.
+    if (numerator == Real(0)) return denominator <= Real(0) ? invalid_value() : Real(0);
+    return Real(2) * angle_atan2(numerator, denominator);
+}
+
+void main() {
+    uint lane = gl_GlobalInvocationID.x;
+    if (lane >= p.query_count) return;
+    uint index = p.query_base + lane;
+    Real3 query = Real3(queries[index].xyz);
+    Pair state = p.face_base == 0 ? Pair(0) : sums[index];
+    for (uint i = 0; i < p.face_count; ++i) {
+        Real contribution = solid_angle(faces[p.face_base + i].xyz, query);
+        // Kahan summation carries its correction across face-tile dispatches.
+        precise Real adjusted = contribution - state.y;
+        precise Real updated = state.x + adjusted;
+        precise Real correction = (updated - state.x) - adjusted;
+        state.y = correction;
+        state.x = updated;
+    }
+    if (p.face_base + p.face_count == p.total_faces) state.x /= Real(4) * pi;
+    sums[index] = state;
+}

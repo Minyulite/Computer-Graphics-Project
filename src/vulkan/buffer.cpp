@@ -3,6 +3,7 @@
 
 #include <bit>
 #include <optional>
+#include <cstring>
 
 namespace winding {
 
@@ -45,6 +46,19 @@ Buffer::Buffer(const VulkanContext& context, VkDeviceSize bytes, VkBufferUsageFl
 }
 
 Buffer::~Buffer() { cleanup(); }
+
+void Buffer::write_bytes(std::span<const std::byte> data, VkDeviceSize offset) {
+    if (!(properties_ & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) throw std::runtime_error("Upload memory is not host-visible.");
+    if (offset > bytes_ || data.size() > bytes_ - offset) throw std::out_of_range("Upload exceeds buffer size.");
+    if (!mapped_) check_result(vkMapMemory(device_, memory_, 0, VK_WHOLE_SIZE, 0, &mapped_), "vkMapMemory(upload)");
+    std::memcpy(static_cast<std::byte*>(mapped_) + offset, data.data(), data.size());
+    if (!coherent()) {
+        VkMappedMemoryRange range{};
+        range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+        range.memory = memory_; range.size = VK_WHOLE_SIZE;
+        check_result(vkFlushMappedMemoryRanges(device_, 1, &range), "vkFlushMappedMemoryRanges");
+    }
+}
 
 const void* Buffer::map_for_read() {
     if (!(properties_ & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) throw std::runtime_error("Buffer memory is not host-visible.");

@@ -22,3 +22,20 @@ add_custom_command(
 )
 add_custom_target(winding_gradient_shader DEPENDS "${gradient_spv}")
 set(WINDING_GRADIENT_SPV "${gradient_spv}" PARENT_SCOPE)
+
+foreach(precision fp32 fp64)
+    set(brute_force_spv "${CMAKE_CURRENT_BINARY_DIR}/brute_force_${precision}.comp.spv")
+    set(defines)
+    if(precision STREQUAL "fp64")
+        set(defines -DUSE_FP64=1)
+    endif()
+    add_custom_command(
+        OUTPUT "${brute_force_spv}"
+        COMMAND Vulkan::glslc --target-env=vulkan1.3 -Werror ${defines}
+            "${CMAKE_CURRENT_SOURCE_DIR}/brute_force/winding.comp" -o "${brute_force_spv}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/brute_force/winding.comp"
+        VERBATIM
+    )
+    add_custom_target(winding_brute_force_${precision}_shader DEPENDS "${brute_force_spv}")
+    set(WINDING_BRUTE_FORCE_${precision}_SPV "${brute_force_spv}" PARENT_SCOPE)
+endforeach()

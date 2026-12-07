@@ -1,6 +1,8 @@
 #pragma once
 
 #include "vulkan/context.hpp"
+#include <span>
+#include <cstddef>
 
 namespace winding {
 
@@ -20,6 +22,7 @@ public:
     VkDeviceSize size() const noexcept { return bytes_; }
     bool coherent() const noexcept { return (properties_ & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0; }
     const void* map_for_read();
+    void write_bytes(std::span<const std::byte> data, VkDeviceSize offset = 0);
 
 private:
     void cleanup() noexcept;

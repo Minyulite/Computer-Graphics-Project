@@ -1,6 +1,7 @@
 #include "vulkan/context.hpp"
 #include "vulkan/compute_check.hpp"
 #include "app/testcase.hpp"
+#include "app/brute_force_run.hpp"
 #include "visualization/gradient_window.hpp"
 
 #ifdef _WIN32
@@ -23,7 +24,9 @@ void print_help() {
     std::cout << "Usage: winding_lab [--info] [--case PATH] [--compute-check [--elements N]]\n"
                  "                   [--device INDEX] [--validation | --no-validation]\n"
                  "       winding_lab --gradient [--frames N] [--verify-gradient] [--capture image.ppm]\n"
-                 "\nReports Vulkan capabilities; optionally inspects a case or verifies a compute dispatch.\n"
+                 "       winding_lab --brute-force --case PATH [--slice [--resolution W H]]\n"
+                 "                   [--precision fp32|fp64] [--compare-fp64] [--output values.csv]\n"
+                 "\nInspect inputs, report Vulkan capabilities, or run the selected GPU checkpoint.\n"
                  "  --info           Print the capability report (the default action).\n"
                  "  --case PATH      Load a ready JSON testcase, its OBJ mesh, and optional CSV samples.\n"
                  "  --compute-check  Run the first compute shader and verify GPU buffer readback.\n"
@@ -34,6 +37,12 @@ void print_help() {
                  "  --resize-test    Exercise gradient resizing; requires at least 8 frames.\n"
                  "  --verify-gradient  Read back and validate every gradient image.\n"
                  "  --capture PATH   Save the last GPU gradient as a PPM image (also verifies it).\n"
+                 "  --brute-force    Sum triangle solid angles on Vulkan (saved samples by default).\n"
+                 "  --slice          Evaluate the full slice instead of saved samples.\n"
+                 "  --resolution W H Override slice resolution, preserving its physical extent.\n"
+                 "  --precision P    fp32 (default) or fp64, using the same FP32-rounded inputs.\n"
+                 "  --compare-fp64   Also run an FP64 reference for the FP32 calculation.\n"
+                 "  --output PATH    Export numerical winding values as CSV.\n"
                  "  --device INDEX   Use this enumerated GPU, provided it meets the requirements.\n"
                  "  --validation     Require Khronos and synchronization validation.\n"
                  "  --no-validation  Disable validation explicitly.\n"
@@ -70,6 +79,8 @@ int main(int argc, char** argv) {
         std::optional<std::uint32_t> elements;
         bool gradient = false;
         winding::GradientOptions gradient_options;
+        bool brute_force = false, precision_specified = false;
+        winding::BruteForceRunOptions brute_options;
 #ifdef NDEBUG
         options.validation = false;
 #endif
@@ -79,6 +90,34 @@ int main(int argc, char** argv) {
             if (argument == "--info") continue;
             if (argument == "--compute-check") { compute_check = true; continue; }
             if (argument == "--gradient") { gradient = true; continue; }
+            if (argument == "--brute-force") { brute_force = true; continue; }
+            if (argument == "--slice") { brute_options.slice = true; continue; }
+            if (argument == "--compare-fp64") { brute_options.compare_fp64 = true; continue; }
+            if (argument == "--precision") {
+                if (++i == argc) throw std::runtime_error("--precision requires fp32 or fp64.");
+                const std::string_view precision(argv[i]);
+                if (precision == "fp32") brute_options.precision = winding::Precision::fp32;
+                else if (precision == "fp64") brute_options.precision = winding::Precision::fp64;
+                else throw std::runtime_error("--precision requires fp32 or fp64.");
+                precision_specified = true;
+                continue;
+            }
+            if (argument == "--output") {
+                if (++i == argc || std::string_view(argv[i]).starts_with("--")) throw std::runtime_error("--output requires a CSV path.");
+                brute_options.output = argv[i];
+                continue;
+            }
+            if (argument == "--resolution") {
+                std::array<std::uint32_t, 2> resolution{};
+                for (auto& dimension : resolution) {
+                    if (++i == argc) throw std::runtime_error("--resolution requires two positive 32-bit integers.");
+                    const std::string_view value(argv[i]);
+                    const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), dimension);
+                    if (error != std::errc{} || end != value.data() + value.size() || dimension == 0) throw std::runtime_error("--resolution requires two positive 32-bit integers.");
+                }
+                brute_options.resolution = resolution;
+                continue;
+            }
             if (argument == "--hidden") { gradient_options.hidden = true; continue; }
             if (argument == "--resize-test") { gradient_options.resize_test = true; continue; }
             if (argument == "--verify-gradient") { gradient_options.verify = true; continue; }
@@ -130,20 +169,31 @@ int main(int argc, char** argv) {
             throw std::runtime_error("Unknown argument: " + std::string(argument) + ". Use --help for usage.");
         }
         if (elements && !compute_check) throw std::runtime_error("--elements requires --compute-check.");
-        if (gradient && compute_check) throw std::runtime_error("Choose either --gradient or --compute-check.");
+        if (static_cast<int>(gradient) + static_cast<int>(compute_check) + static_cast<int>(brute_force) > 1) throw std::runtime_error("Choose one of --gradient, --compute-check, or --brute-force.");
+        if (!brute_force && (brute_options.slice || brute_options.resolution || brute_options.compare_fp64 || brute_options.output || precision_specified)) throw std::runtime_error("Winding calculation options require --brute-force.");
+        if (brute_force && !case_path) throw std::runtime_error("--brute-force requires --case PATH.");
+        if (brute_options.resolution && !brute_options.slice) throw std::runtime_error("--resolution requires --slice.");
+        if (brute_options.compare_fp64 && brute_options.precision == winding::Precision::fp64) throw std::runtime_error("--compare-fp64 requires --precision fp32 (the default).");
         if (!gradient && (gradient_options.frames || gradient_options.hidden || gradient_options.resize_test || gradient_options.verify || gradient_options.capture)) {
             throw std::runtime_error("Window options require --gradient.");
         }
         if (gradient_options.hidden && !gradient_options.frames) throw std::runtime_error("--hidden requires --frames so the test terminates.");
         if (gradient_options.resize_test && gradient_options.frames < 8) throw std::runtime_error("--resize-test requires --frames of at least 8.");
         // Validate input before Vulkan startup so bad files fail without acquiring a device.
+        std::optional<winding::TestCase> testcase;
+        std::optional<winding::Mesh> mesh;
+        std::vector<winding::ExpectedSample> expected;
         if (case_path) {
-            const auto testcase = winding::load_case(*case_path);
-            const auto mesh = winding::load_obj(testcase.mesh_path);
-            const auto stats = winding::analyze_mesh(mesh);
+            testcase = winding::load_case(*case_path);
+            mesh = winding::load_obj(testcase->mesh_path);
+            const auto stats = winding::analyze_mesh(*mesh);
             std::optional<std::size_t> expected_count;
-            if (testcase.expected_samples_path) expected_count = winding::load_expected_samples(*testcase.expected_samples_path).size();
-            winding::print_case_report(std::cout, testcase, mesh, stats, expected_count);
+            if (testcase->expected_samples_path) {
+                expected = winding::load_expected_samples(*testcase->expected_samples_path);
+                expected_count = expected.size();
+            }
+            winding::print_case_report(std::cout, *testcase, *mesh, stats, expected_count);
+            if (brute_force && !brute_options.slice && expected.empty()) throw std::runtime_error("This case has no saved samples; use --slice, optionally with --resolution W H.");
         }
         if (gradient) {
             winding::run_gradient_window(options, messages, executable_directory(argv[0]) / "shaders/gradient.comp.spv", gradient_options);
@@ -154,6 +204,7 @@ int main(int argc, char** argv) {
                 const auto shader = executable_directory(argv[0]) / "shaders/compute_check.comp.spv";
                 winding::run_compute_check(context, shader, elements.value_or(1025), std::cout);
             }
+            if (brute_force) winding::run_brute_force(context, *testcase, *mesh, expected, executable_directory(argv[0]) / "shaders", brute_options, std::cout);
         } // Destroy Vulkan objects before checking cleanup diagnostics.
         std::cout << "\nShutdown complete. Validation errors: " << messages.errors.load()
                   << ", warnings: " << messages.warnings.load() << '\n';
