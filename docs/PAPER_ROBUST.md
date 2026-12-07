@@ -228,5 +228,6 @@ target or every possible mesh/query configuration.
 | `tests/paper_robust_gpu_tests.cpp` | Analytic, non-manifold, singular, overflow, fallback, cancellation, and real-case checks |
 
 Verification results are recorded in [PROGRESS.md](PROGRESS.md). Checkpoint 12
-reuses the same numerical foundation for bounded retries. The later evaluation
-and benchmark harness will measure the fallback/correction trade-off fairly.
+reuses the same numerical foundation for bounded retries. Checkpoint 13 adds
+[shared distance exclusion and numerical evaluation](EVALUATION.md) for method
+pairs. Fair warm timing and memory measurements remain checkpoint 15.

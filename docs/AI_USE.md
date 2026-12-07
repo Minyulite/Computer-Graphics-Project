@@ -71,6 +71,31 @@ were checked in both configurations, and losslessly encoded captures were
 inspected. Testcases were unchanged. Final distance exclusion, fair timing,
 memory accounting and team source review remain pending; no speedup is claimed.
 
+Checkpoint 13 (2026-12-08, Codex): implemented a shared Vulkan FP64 exhaustive
+point-to-triangle distance mask on effective FP32 inputs, including triangle
+interiors, segments and degenerate points. Added `src/evaluation/` with common
+raw/filtered error and classification metrics, explicit invalid/empty failures,
+patch/retry/fallback aggregation, manifest-pair execution, saved-reference checks
+and retained-row CSV/JSON exports. Added headless `--evaluate`, failure exit
+codes, source/run documentation and handoff updates. The existing winding
+algorithms and live renderer are unchanged. The mask is computed before winding
+and cannot depend on method success or barycentric flags.
+
+Verification: standard Debug/Release builds and all 41 enabled CTests passed
+with zero validation errors/warnings in successful GPU checks. Six new tests
+cover analytic distances and cutoff neighbors, orientation, degenerate/scaled
+geometry, tiling/guards/cancellation, invalid/empty metric denominators, strict
+classification and inclusive targets, distinct work counters, actual method
+surface masks, raw retained NaNs, saved-reference failures, JSON nulls, failure
+exports/exit codes and eight invalid CLI combinations. Independent Python
+checks recomputed 22 CSV/JSON pairs and analytic octahedron distances; Debug and
+Release aligned/unwelded numerical CSVs are byte-identical. The three primary
+saved sets, aligned slice, small-hole and shrunken-soup slices pass their filtered
+checks. The latter two exclude 5/576 and 2/576 points, respectively. Distance
+SPIR-V validates for Vulkan 1.3 with Shader/Float64 capabilities. Testcases remain
+unchanged. Numerical distance rounding, broader experiment coverage, warm
+performance/memory measurement and team source review remain explicit limits.
+
 Checkpoint 7 build correction: the first regular Debug build copied the new
 heatmap shader before the link failed on the running executable. Its old
 runtime shader was restored atomically from checkpoint 6's committed source

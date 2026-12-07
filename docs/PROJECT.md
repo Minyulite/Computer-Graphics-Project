@@ -24,7 +24,9 @@ All three computational methods are implemented through checkpoint 12. The
 retry variant also handles detected singular cones and sends incomplete
 traversals/proximity warnings directly to GPU surface summation. See
 [the retry policy](RAY_RETRY.md) and [the local-correction port](PAPER_ROBUST.md)
-for their explicit implementation choices. Final evaluation is still pending.
+for their explicit implementation choices. Checkpoint 13 supplies the shared
+[numerical evaluation harness](EVALUATION.md); final experiment coverage and
+performance evaluation remain pending.
 
 Retry directions, thresholds, and retry limits are experimental parameters.
 Retries do not guarantee detection of entirely missed intersections. Do not
@@ -40,6 +42,13 @@ at most 256 MB of GPU memory overhead excluding the input mesh.
 An independent high-precision reference remains necessary. The current plan
 is double-precision Vulkan brute force for offline/reference samples, subject
 to querying device support. Matching heatmaps alone do not prove correctness.
+
+`--evaluate` now runs the manifest's pair with the same FP32-effective inputs,
+a shared Vulkan FP64 point-to-triangle distance mask, and an FP64 brute-force
+reference. It exports raw and filtered metrics, work counters and failure status.
+The distance mask is fixed before winding evaluation, retains every CSV row,
+and excludes distance <= the manifest threshold. Empty eligible sets and invalid
+eligible pairs fail. Classification uses strict `w > classification_threshold`.
 
 Record total and per-pass GPU times, numerical errors, classification agreement,
 retry/fallback frequencies, preprocessing and acceleration-structure build times,

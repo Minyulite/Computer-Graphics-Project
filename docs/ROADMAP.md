@@ -18,8 +18,8 @@ whole remaining project. Commit titles require the user's approval.
 | 10 | Investigate and fix finite cone precision | Implemented; exact ray/vertex singularity remains |
 | 11 | Paper's local correction port, common-cone cancellation, bounded GPU fallback and validation | Implemented; original unwelded singular query resolved |
 | 12 | Bounded barycentric ray retries, recomputed cones, defined fallback and per-query counters | Implemented; full accuracy/performance evaluation pending |
-| 13 | Distance-based surface exclusion and final accuracy/classification evaluation using correction/retry/fallback statistics | Next checkpoint |
-| 14 | Final comparison viewer: 3D mesh, translucent slice plane, shared slider, paired method heatmaps and absolute-error display | Proposed visualization addition |
+| 13 | Distance-based surface exclusion and final accuracy/classification evaluation using correction/retry/fallback statistics | Implemented; final experiment coverage remains pending |
+| 14 | Final comparison viewer: 3D mesh, translucent slice plane, shared slider, paired method heatmaps and absolute-error display | Next checkpoint |
 | 15 | Optimize resource reuse/submissions, measure GPU/CPU/display costs and memory, assess full resolution | Proposed |
 | 16 | Three testcase experiments, suitability assessment, figures, reproducible commands and final report | Proposed |
 
@@ -36,4 +36,5 @@ and checkpoint 12 supplies bounded ray retries. Their FP32/Vulkan adaptations
 and remaining limits are explicit. Final comparisons
 still require shared effective inputs and separately measured accuracy and
 performance. See [current state](PROGRESS.md), [numerical fix](NUMERICAL_STABILITY.md),
-[robust port](PAPER_ROBUST.md), [ray retries](RAY_RETRY.md), and [project scope](PROJECT.md).
+[robust port](PAPER_ROBUST.md), [ray retries](RAY_RETRY.md),
+[accuracy evaluation](EVALUATION.md), and [project scope](PROJECT.md).

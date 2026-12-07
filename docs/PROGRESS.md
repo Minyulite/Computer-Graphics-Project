@@ -1,6 +1,6 @@
 # Project handoff
 
-Updated 2026-12-07 after checkpoint 12. Inspect Git status/history before resuming.
+Updated 2026-12-08 after checkpoint 13. Inspect Git status/history before resuming.
 
 ## Git and user preferences
 
@@ -17,18 +17,22 @@ Updated 2026-12-07 after checkpoint 12. Inspect Git status/history before resumi
 - Checkpoint 11: `ae3c42a`, `feat: add paper robustness correction`.
   The user explicitly requested committing the completed checkpoint 9-11 batch.
   No source or executable was rolled back while forming those commits.
-- Checkpoint 12: `feat: add bounded Vulkan ray retries`. The user approved this
+- Checkpoint 12: `8bf5296`, `feat: add bounded Vulkan ray retries`. The user approved this
   exact title; its source, tests and documentation are committed together.
   Inspect Git history for its hash. The earlier title-approval preference still
   applies to future commits unless a later instruction delegates that choice.
   Do not request approval again for checkpoints 9-12.
+- Checkpoint 13: `feat: add shared winding accuracy evaluation`. The user
+  approved this exact title; its source, tests and documentation are committed
+  together. Inspect Git history for its hash. Do not request approval again
+  for checkpoints 9-13; future commit titles still require approval.
 - Separate local source snapshots preserve the earlier states:
   `results/checkpoint10/checkpoint9-source/` (29 files) and
   `results/checkpoint11/checkpoint10-source/` (32 files), each with SHA256
   manifest and tracked diff. These are ignored development artifacts and are
   not build inputs. They were used to preserve separate checkpoint commits.
 - Standard executable paths are unchanged: `build/msvc/bin/Debug/winding_lab.exe`
-  and the corresponding Release path. Both contain checkpoint 12. No app was
+  and the corresponding Release path. Both contain checkpoint 13. No app was
   left running after verification. Historical `build/slider-msvc` output is older.
 - Work incrementally. Future roadmap items are context, not blanket approval
   to implement all remaining features. Testcase changes remain deferred.
@@ -80,10 +84,22 @@ history, while current-attempt flags decide whether a later ray is acceptable.
 Successful queries skip subsequent attempts on the GPU. Host passes are still
 scheduled conservatively and include empty-pass overhead. See RAY_RETRY.md.
 
+Checkpoint 13 adds headless `--evaluate`: one effective FP32 query set, one
+exhaustive FP64 Vulkan point-to-triangle distance mask computed before winding,
+and the manifest's FP32 research-method pair against Vulkan FP64 brute force.
+Distance <= the prescribed absolute threshold is excluded for both methods.
+All queries are still calculated/exported. Reports retain raw and filtered
+metrics, invalid counts and all-query/eligible correction/retry/fallback work.
+Empty eligible sets and invalid eligible pairs fail; saved reference checks
+must also pass when expected values exist. CSV and JSON are exported even when
+the numerical check fails, and the CLI returns exit 1. See EVALUATION.md.
+
 ## Commands
 
 ```powershell
 cmake --build --preset debug
+.\build\msvc\bin\Debug\winding_lab.exe --evaluate --case testcases/02-edge-vertex/case.json --slice --resolution 32 18 --output results/evaluation-aligned.csv
+.\build\msvc\bin\Debug\winding_lab.exe --evaluate --case testcases/03-high-boundary/case.json --output results/evaluation-unwelded.csv
 .\build\msvc\bin\Debug\winding_lab.exe --ray-retry --case testcases/03-high-boundary/case.json --compare-fp64 --output results/ray-retry.csv
 .\build\msvc\bin\Debug\winding_lab.exe --heatmap --method ray_retry --case testcases/02-edge-vertex/case.json --resolution 64 36 --compare-fp64
 .\build\msvc\bin\Debug\winding_lab.exe --heatmap --method ray_retry --interactive --case testcases/02-edge-vertex/case.json --resolution 64 36
@@ -98,7 +114,46 @@ indices are scheduled retries, and -1 means direct fallback. Flags preserve
 warning history; bit 256 marks a final invalid value. Retry flags 32/128/1024
 mean accepted-after-retry/exhausted/actually-retried and differ from patch flags.
 
-## Verification
+## Checkpoint 13 verification
+
+- Standard Debug and Release builds and all **41 enabled CTests** passed on
+  2026-12-08, with zero validation errors/warnings in successful GPU checks.
+  There are six CPU tests and 35 GPU tests. Debug total 68.21 s; Release 46.90 s.
+- New distance tests use analytic face/edge/vertex and oblique-plane distances,
+  reversed orientation, collinear/point faces, tiny/large FP32-effective scales,
+  an exact cutoff and its neighboring FP32 values, tiled nearest-face selection,
+  65-query partial batches, output guards and post-submission cancellation/reuse.
+- Metric tests check raw/filtered denominators, eligible NaNs, non-finite
+  reference/errors, empty sets, strict classification ties, inclusive numerical
+  target boundaries, and distinct patch/retry work aggregation.
+- GPU integration and CLI tests verify the shared mask, raw retained surface
+  invalidity, successful filtered metrics, independent saved-reference failure,
+  all-excluded failure with JSON nulls, export retention, actual exit codes and
+  eight rejected CLI combinations. Synthetic fixtures stay in the build tree.
+- Independent Python recomputation of 22 CSV/JSON report pairs agrees with
+  raw/filtered errors, classification, failure gates and work counts. Debug and
+  Release aligned/unwelded numerical CSVs are byte-identical. All 576 aligned
+  octahedron distances also agree with an analytic
+  signed-octant/L1-ball distance calculation. Both compared fields have MAE
+  `2.4173e-17`, max `2.2204e-16`, 100% classification, 148 patches/retried queries
+  respectively, zero exclusions and zero direct fallbacks.
+- Unwelded saved set: 240 queries, zero exclusions; brute-force FP32 MAE/max
+  `2.6536e-8`/`7.5819e-8`, retry `2.1575e-8`/`1.7881e-7`, 100% classification.
+  Retry uses two extra rays, no direct fallback. All expected reference checks
+  pass. Dataset geometry and its 57,600 boundary records remain unchanged.
+- Other Release runs with validation pass: typical saved set 240/0 exclusions,
+  octahedron saved set 1,000/0, small-hole 32 x 18 576/5, and shrunken-soup-0.7
+  32 x 18 576/2. Both filtered methods have 100% classification in each run;
+  full error values are in EVALUATION.md. All numerical masks and CSV rows are
+  retained. Output/logs are under ignored `results/checkpoint13/` and
+  `build/msvc/tests/evaluation*/{Debug,Release}/`.
+- Surface-distance SPIR-V validates for Vulkan 1.3 with Shader/Float64
+  capabilities. The new command requires FP64; ordinary FP32 winding modes
+  retain their existing support. No testcase files were modified and no app
+  remains running. Source changes do not alter the three existing winding
+  algorithms, their CSV schemas, or the live renderer.
+
+## Retained checkpoint 12 verification
 
 - Standard Debug and Release builds and all **35 enabled CTests** passed on the
   RTX 3050 Ti Laptop GPU, with zero Vulkan validation errors/warnings. Robust and
@@ -166,15 +221,18 @@ mean accepted-after-retry/exhausted/actually-retried and differ from patch flags
 Completely omitted closed-mesh hits may still have no diagnostic; the guard
 segment is not a complete point-to-mesh distance test. On-surface winding has no
 unique off-surface value, and an undetected surface configuration can return a
-finite value. Distance-based exclusion and final experiment metrics remain
-pending. No 1080p/16.6 ms, warm speedup or 256 MiB overhead target is certified.
+finite value. The shared distance exclusion and numerical gates now exist in
+`--evaluate`; ordinary reference/heatmap commands remain raw diagnostics.
+Final experiment coverage is still pending. No 1080p/16.6 ms, warm speedup or
+256 MiB overhead target is certified.
 Per-tile submissions/fence waits still prioritize correctness and cancellation.
 
-Checkpoint 13 is the distance-based surface filter and final numerical evaluation
-harness, using the per-query correction/retry/fallback statistics now available.
-All three computational research methods exist. Remaining proposed work is in
-ROADMAP.md, including the 3D mesh with a translucent slice plane and error views
-at checkpoint 14. Those views are not implemented yet.
+Checkpoint 14 is next: the 3D mesh with a translucent slice plane, shared slider,
+paired research-method heatmaps and error views. Those views are not implemented
+yet. The user observed slow slider updates; the current loop retains the last
+completed field and cancels superseded work. Many small submissions/fence waits
+and Debug validation add overhead. Optimization remains checkpoint 15, and this
+checkpoint does not alter the renderer or live calculation pipeline.
 
 Do not regenerate or edit testcases. The user deferred the concerns in
 `testcases/REVIEW_NOTES.md`: saved CSVs are not the deliberately aligned stress

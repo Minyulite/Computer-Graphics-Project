@@ -36,6 +36,9 @@ fallback, CSV flags, and validation limits.
 Checkpoint 12 adds `--ray-retry` and `--heatmap --method ray_retry`, including live
 mode. See [ray-retry instructions](RAY_RETRY.md) for schedules, cone recomputation,
 fallback, counters and current limitations.
+Checkpoint 13 adds headless `--evaluate` for the manifest's method pair, shared
+distance exclusions, numerical gates and CSV/JSON reports. See
+[accuracy evaluation instructions](EVALUATION.md).
 
 ## Build and run on Windows
 

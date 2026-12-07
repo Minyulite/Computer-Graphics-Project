@@ -8,11 +8,11 @@ Paper: https://doi.org/10.1145/3811339
 
 The research question is whether bounded ray retries can reduce correction cost
 while maintaining the required numerical accuracy compared with the paper's
-robustness method. All three compared implementations will run on Vulkan.
+robustness method. All three compared implementations run on Vulkan.
 
 ## Current state
 
-Checkpoints 1 through 12 are implemented. `winding_lab` initializes Vulkan, checks all GPUs,
+Checkpoints 1 through 13 are implemented. `winding_lab` initializes Vulkan, checks all GPUs,
 selects a suitable device, creates a logical device and compute queue, reports
 capabilities, and shuts down. Debug builds enable Khronos validation and
 synchronization validation by default. With `--case`, it also loads and validates
@@ -39,12 +39,16 @@ direct GPU fallback. The original unwelded NaN now returns 1 through a six-face
 patch. Checkpoint 12 adds `--ray-retry` and `--heatmap --method ray_retry` with
 bounded direction changes, fresh cones, per-query counters, and direct GPU
 fallback. Both corrected methods share the stable FP32 kernel and proximity
-guard. Final distance-based evaluation and full-resolution performance remain
-future work; the current ports have documented accuracy limits.
+guard. Checkpoint 13 adds `--evaluate` for the manifest's method pair, a shared
+Vulkan distance-based surface mask, FP64 reference, raw/filtered accuracy and
+work statistics, and CSV/JSON reports with failure exit codes. Full-resolution
+performance remains future work; the current ports have documented accuracy limits.
 See [paper-base](docs/PAPER_BASE.md), [numerical stability](docs/NUMERICAL_STABILITY.md),
 and [paper-robust instructions](docs/PAPER_ROBUST.md) for commands and evidence.
 See [ray-retry instructions](docs/RAY_RETRY.md) for the extension, settings,
 counter/CSV meanings, and current results.
+See [accuracy evaluation](docs/EVALUATION.md) for the common mask, pass criteria,
+method comparisons and exported reports.
 The [checkpoint roadmap](docs/ROADMAP.md) records completed and proposed work,
 including the future 3D mesh-and-slice-plane view.
 
@@ -222,6 +226,7 @@ cmake --build --preset debug
 .\build\msvc\bin\Debug\winding_lab.exe --heatmap --method paper_robust --interactive --case testcases/02-edge-vertex/case.json --resolution 64 36
 .\build\msvc\bin\Debug\winding_lab.exe --ray-retry --case testcases/03-high-boundary/case.json --compare-fp64
 .\build\msvc\bin\Debug\winding_lab.exe --heatmap --method ray_retry --interactive --case testcases/02-edge-vertex/case.json --resolution 64 36
+.\build\msvc\bin\Debug\winding_lab.exe --evaluate --case testcases/02-edge-vertex/case.json --slice --resolution 32 18 --output results/evaluation-aligned.csv
 ctest --preset debug
 ```
 
@@ -269,6 +274,8 @@ See [checkpoint 11 paper robustness](docs/PAPER_ROBUST.md) for local corrections
 singular-chain cancellation, bounded fallback, CSV flags, and the ROBUST viewer.
 See [checkpoint 12 ray retries](docs/RAY_RETRY.md) for bounded direction changes,
 fresh cone evaluation, direct fallback, per-query statistics, and the RETRY viewer.
+See [checkpoint 13 evaluation](docs/EVALUATION.md) for shared surface exclusion,
+raw/filtered metrics, method pairs, counters and CSV/JSON exports.
 
 ## Experiments
 

@@ -96,7 +96,8 @@ The other two slices have all 576 finite pairs and 100% raw classification
 agreement. Input coordinates, front/back counts, near-edge counts, and FP64
 reference values were checked to be unchanged from checkpoint 9 in all three
 exports. No points were displaced, rays rotated, or datasets regenerated.
-Distance-based near-surface exclusion remains unimplemented.
+This checkpoint did not apply distance-based near-surface exclusion. Checkpoint
+13 now supplies it in the separate [`--evaluate` command](EVALUATION.md).
 
 ## Reproduce the checks
 

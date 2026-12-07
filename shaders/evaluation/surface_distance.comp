@@ -1,0 +1,54 @@
+#version 460
+#extension GL_ARB_gpu_shader_fp64 : require
+layout(local_size_x=64) in;
+layout(set=0,binding=0,std430) readonly buffer Vertices { vec4 vertices[]; };
+layout(set=0,binding=1,std430) readonly buffer Faces { uvec4 faces[]; };
+layout(set=0,binding=2,std430) readonly buffer Queries { vec4 queries[]; };
+struct Sample { double distance; uint excluded; uint flags; };
+layout(set=0,binding=3,std430) buffer Results { Sample results[]; };
+layout(push_constant) uniform Parameters {
+    uint query_base,query_count,face_base,face_count;
+    double epsilon;
+    uint total_faces,padding;
+} p;
+
+double segment_squared(dvec3 q,dvec3 a,dvec3 b) {
+    dvec3 edge=b-a,offset=q-a;
+    double length_squared=dot(edge,edge);
+    double t=length_squared>0.0LF ? clamp(dot(offset,edge)/length_squared,0.0LF,1.0LF) : 0.0LF;
+    dvec3 residual=offset-t*edge;
+    return dot(residual,residual);
+}
+double triangle_squared(dvec3 q,dvec3 a,dvec3 b,dvec3 c) {
+    double best=min(segment_squared(q,a,b),min(segment_squared(q,b,c),segment_squared(q,c,a)));
+    dvec3 ab=b-a,ac=c-a,offset=q-a,normal=cross(ab,ac);
+    double area_squared=dot(normal,normal);
+    if (area_squared>0.0LF) {
+        // Barycentrics of the perpendicular projection, without moving q.
+        double u=dot(cross(offset,ac),normal)/area_squared;
+        double v=dot(cross(ab,offset),normal)/area_squared;
+        if (u>=0.0LF && v>=0.0LF && u+v<=1.0LF) {
+            double height=dot(offset,normal);
+            best=min(best,height*height/area_squared);
+        }
+    }
+    return best;
+}
+void main() {
+    uint lane=gl_GlobalInvocationID.x;
+    if (lane>=p.query_count) return;
+    uint index=p.query_base+lane;
+    dvec3 q=dvec3(queries[index].xyz);
+    double best=p.face_base==0 ? double(uintBitsToFloat(0x7f800000u)) : results[index].distance;
+    for (uint f=0;f<p.face_count;++f) {
+        uvec3 ids=faces[p.face_base+f].xyz;
+        best=min(best,triangle_squared(q,dvec3(vertices[ids.x].xyz),dvec3(vertices[ids.y].xyz),dvec3(vertices[ids.z].xyz)));
+    }
+    Sample state=Sample(best,0,0);
+    if (p.face_base+p.face_count==p.total_faces) {
+        state.distance=sqrt(best);
+        state.flags=isnan(state.distance) || isinf(state.distance) || state.distance<0.0LF ? 1u : 0u;
+        state.excluded=state.flags==0 && state.distance<=p.epsilon ? 1u : 0u;
+    }
+    results[index]=state;
+}

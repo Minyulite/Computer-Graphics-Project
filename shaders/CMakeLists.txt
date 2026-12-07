@@ -78,6 +78,17 @@ add_custom_command(
 add_custom_target(winding_ray_retry_shader DEPENDS "${ray_retry_spv}")
 set(WINDING_RAY_RETRY_SPV "${ray_retry_spv}" PARENT_SCOPE)
 
+set(surface_distance_spv "${CMAKE_CURRENT_BINARY_DIR}/surface_distance.comp.spv")
+add_custom_command(
+    OUTPUT "${surface_distance_spv}"
+    COMMAND Vulkan::glslc --target-env=vulkan1.3 -Werror
+        "${CMAKE_CURRENT_SOURCE_DIR}/evaluation/surface_distance.comp" -o "${surface_distance_spv}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/evaluation/surface_distance.comp"
+    VERBATIM
+)
+add_custom_target(winding_surface_distance_shader DEPENDS "${surface_distance_spv}")
+set(WINDING_SURFACE_DISTANCE_SPV "${surface_distance_spv}" PARENT_SCOPE)
+
 foreach(precision fp32 fp64)
     set(brute_force_spv "${CMAKE_CURRENT_BINARY_DIR}/brute_force_${precision}.comp.spv")
     set(defines)

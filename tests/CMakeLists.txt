@@ -20,9 +20,34 @@ add_executable(robust_topology_tests robust_topology_tests.cpp)
 target_link_libraries(robust_topology_tests PRIVATE winding_inputs)
 add_test(NAME robust_topology COMMAND robust_topology_tests)
 
+add_executable(evaluation_metrics_tests evaluation_metrics_tests.cpp)
+target_link_libraries(evaluation_metrics_tests PRIVATE winding_evaluation)
+add_test(NAME evaluation_metrics COMMAND evaluation_metrics_tests)
+
 # Explicitly opt in: these exercise the real shader, driver, synchronization,
 # readback, and bounds guards and require the project's Vulkan device features.
 if(WINDING_ENABLE_GPU_TESTS)
+    add_test(NAME evaluation_cli COMMAND "${CMAKE_COMMAND}" "-DWINDING_LAB=$<TARGET_FILE:winding_lab>"
+        "-DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/evaluation-cli/$<CONFIG>" -P "${CMAKE_CURRENT_SOURCE_DIR}/evaluation_cli.cmake")
+    set_tests_properties(evaluation_cli PROPERTIES LABELS gpu TIMEOUT 180)
+    add_executable(surface_distance_gpu_tests surface_distance_gpu_tests.cpp)
+    target_link_libraries(surface_distance_gpu_tests PRIVATE winding_algorithms)
+    add_dependencies(surface_distance_gpu_tests winding_surface_distance_shader)
+    add_test(NAME surface_distance_gpu COMMAND surface_distance_gpu_tests "${WINDING_SURFACE_DISTANCE_SPV}")
+    set_tests_properties(surface_distance_gpu PROPERTIES LABELS gpu TIMEOUT 120)
+    add_executable(evaluation_gpu_tests evaluation_gpu_tests.cpp)
+    target_link_libraries(evaluation_gpu_tests PRIVATE winding_evaluation)
+    target_include_directories(evaluation_gpu_tests SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
+    add_dependencies(evaluation_gpu_tests winding_surface_distance_shader winding_brute_force_fp32_shader winding_brute_force_fp64_shader winding_paper_robust_shader winding_ray_retry_shader)
+    add_test(NAME evaluation_gpu COMMAND evaluation_gpu_tests "${PROJECT_BINARY_DIR}/shaders" "${CMAKE_CURRENT_BINARY_DIR}/evaluation/$<CONFIG>")
+    set_tests_properties(evaluation_gpu PROPERTIES LABELS gpu TIMEOUT 120)
+    add_test(NAME evaluation_aligned_slice COMMAND winding_lab --evaluate
+        --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --slice --resolution 32 18 --validation
+        --output "${CMAKE_CURRENT_BINARY_DIR}/evaluation/$<CONFIG>/aligned.csv")
+    add_test(NAME evaluation_unwelded COMMAND winding_lab --evaluate
+        --case "${PROJECT_SOURCE_DIR}/testcases/03-high-boundary/case.json" --validation
+        --output "${CMAKE_CURRENT_BINARY_DIR}/evaluation/$<CONFIG>/unwelded.csv")
+    set_tests_properties(evaluation_aligned_slice evaluation_unwelded PROPERTIES LABELS gpu TIMEOUT 180)
     add_executable(ray_retry_gpu_tests ray_retry_gpu_tests.cpp)
     target_link_libraries(ray_retry_gpu_tests PRIVATE winding_algorithms)
     add_dependencies(ray_retry_gpu_tests winding_ray_retry_shader)

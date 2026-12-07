@@ -119,6 +119,8 @@ nonpositive denominator are marked `NaN`. This is a limited ambiguity check,
 **not a complete point-to-triangle distance test**. Other surface or nearly
 surface queries can still have finite but unstable values. The manifest's
 `surface_exclusion_distance` is reported but not applied in this checkpoint.
+Checkpoint 13's separate [`--evaluate` command](EVALUATION.md) applies a shared
+Vulkan distance mask and explicit numerical gates to the manifest's method pair.
 FP32/FP64 comparisons report their finite-pair count and retain non-finite
 pairs as failed classifications. They do not silently discard samples or
 serve as the final accuracy certification.

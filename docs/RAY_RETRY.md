@@ -161,9 +161,10 @@ accuracy guarantee.
 
 The shared proximity segment is not a complete distance-to-mesh calculation.
 On-surface winding has no unique off-surface value, and an undetected surface
-configuration can return a finite result. The predefined distance exclusion,
-final accuracy metrics, paired research-method/error displays, memory accounting
-and warm full-workload benchmarking remain later checkpoints. Raw numerical
+configuration can return a finite result. Checkpoint 13 supplies the predefined
+distance exclusion and shared accuracy gates in the separate
+[`--evaluate` command](EVALUATION.md). Paired research-method/error displays,
+memory accounting and warm full-workload benchmarking remain later checkpoints. Raw numerical
 comparison includes every query; non-finite values count as failed classifications.
 
 Setup reports CPU boundary extraction, geometry/edge uploads, BLAS/TLAS builds

@@ -4,6 +4,7 @@
 #include "app/brute_force_run.hpp"
 #include "app/heatmap_run.hpp"
 #include "app/ray_query_check.hpp"
+#include "evaluation/evaluate.hpp"
 #include "visualization/gradient_window.hpp"
 #include "visualization/heatmap_window.hpp"
 
@@ -60,6 +61,8 @@ void print_help() {
                  "  --paper-base     Evaluate signed crossings minus boundary cones (uncorrected).\n"
                  "  --paper-robust   Apply the paper's local patch correction and GPU direct fallback.\n"
                  "  --ray-retry      Use bounded ray retries, recomputed cones, and GPU direct fallback.\n"
+                 "  --evaluate       Evaluate the manifest's method pair with shared distance exclusions and FP64 reference.\n"
+                 "                   --output writes all query rows plus PATH.summary.json; failed accuracy returns exit 1.\n"
                  "  --method M       Heatmap method: brute_force (default), paper_base, paper_robust, or ray_retry.\n"
                  "  --device INDEX   Use this enumerated GPU, provided it meets the requirements.\n"
                  "  --validation     Require Khronos and synchronization validation.\n"
@@ -99,7 +102,7 @@ int main(int argc, char** argv) {
         winding::GradientOptions gradient_options;
         bool brute_force = false, precision_specified = false, heatmap = false;
         bool interactive = false, slider_test = false;
-        bool ray_query_check = false;
+        bool ray_query_check = false, evaluation=false, evaluation_passed=true;
         bool paper_base=false, paper_robust=false, ray_retry=false, method_specified=false;
         winding::WindingRunOptions brute_options;
 #ifdef NDEBUG
@@ -119,6 +122,7 @@ int main(int argc, char** argv) {
             if (argument == "--paper-base") { paper_base=true; continue; }
             if (argument == "--paper-robust") { paper_robust=true; continue; }
             if (argument == "--ray-retry") { ray_retry=true; continue; }
+            if (argument == "--evaluate") { evaluation=true; continue; }
             if (argument == "--method") {
                 if (++i==argc) throw std::runtime_error("--method requires brute_force, paper_base, paper_robust, or ray_retry.");
                 const std::string_view method(argv[i]);
@@ -207,6 +211,8 @@ int main(int argc, char** argv) {
             throw std::runtime_error("Unknown argument: " + std::string(argument) + ". Use --help for usage.");
         }
         if (elements && !compute_check) throw std::runtime_error("--elements requires --compute-check.");
+        if (evaluation && (precision_specified || brute_options.compare_fp64))
+            throw std::runtime_error("--evaluate fixes both methods to FP32 and the reference to FP64; omit --precision/--compare-fp64.");
         if (method_specified && !heatmap) throw std::runtime_error("--method requires --heatmap; use --paper-base, --paper-robust, or --ray-retry for terminal evaluation.");
         if (paper_base) brute_options.method=winding::WindingMethod::paper_base;
         if (paper_robust) brute_options.method=winding::WindingMethod::paper_robust;
@@ -217,11 +223,11 @@ int main(int argc, char** argv) {
         if (interactive && (brute_options.precision != winding::Precision::fp32 || brute_options.compare_fp64)) throw std::runtime_error("Interactive preview uses FP32. Run FP64 comparisons separately with the static heatmap or brute-force modes.");
         if (slider_test && (!interactive || gradient_options.frames < 8)) throw std::runtime_error("--slider-test requires --interactive and --frames of at least 8.");
         const bool terminal_winding=brute_force || paper_base || paper_robust || ray_retry;
-        if (static_cast<int>(gradient) + static_cast<int>(compute_check) + static_cast<int>(terminal_winding) + static_cast<int>(heatmap) + static_cast<int>(ray_query_check)>1 ||
+        if (static_cast<int>(gradient) + static_cast<int>(compute_check) + static_cast<int>(terminal_winding) + static_cast<int>(heatmap) + static_cast<int>(ray_query_check) + static_cast<int>(evaluation)>1 ||
             static_cast<int>(brute_force)+static_cast<int>(paper_base)+static_cast<int>(paper_robust)+static_cast<int>(ray_retry)>1)
-            throw std::runtime_error("Choose one execution mode: --gradient, --compute-check, --brute-force, --paper-base, --paper-robust, --ray-retry, --heatmap, or --ray-query-check.");
-        if (!terminal_winding && !heatmap && (brute_options.slice || brute_options.resolution || brute_options.compare_fp64 || brute_options.output || precision_specified)) throw std::runtime_error("Winding calculation options require a winding execution mode or --heatmap.");
-        if ((terminal_winding || heatmap) && !case_path) throw std::runtime_error("Winding calculation requires --case PATH.");
+            throw std::runtime_error("Choose one execution mode: --gradient, --compute-check, --brute-force, --paper-base, --paper-robust, --ray-retry, --heatmap, --evaluate, or --ray-query-check.");
+        if (!terminal_winding && !heatmap && !evaluation && (brute_options.slice || brute_options.resolution || brute_options.compare_fp64 || brute_options.output || precision_specified)) throw std::runtime_error("Winding calculation options require a winding execution mode, --heatmap, or --evaluate.");
+        if ((terminal_winding || heatmap || evaluation) && !case_path) throw std::runtime_error("Winding calculation requires --case PATH.");
         if (heatmap) {
             if (!brute_options.resolution) throw std::runtime_error("--heatmap requires an explicit --resolution W H; start with 128 72.");
             brute_options.slice = true;
@@ -248,7 +254,7 @@ int main(int argc, char** argv) {
                 expected_count = expected.size();
             }
             winding::print_case_report(std::cout, *testcase, *mesh, stats, expected_count);
-            if (terminal_winding && !brute_options.slice && expected.empty()) throw std::runtime_error("This case has no saved samples; use --slice, optionally with --resolution W H.");
+            if ((terminal_winding || evaluation) && !brute_options.slice && expected.empty()) throw std::runtime_error("This case has no saved samples; use --slice, optionally with --resolution W H.");
         }
         if (gradient) {
             winding::run_gradient_window(options, messages, executable_directory(argv[0]) / "shaders/gradient.comp.spv", gradient_options);
@@ -264,12 +270,16 @@ int main(int argc, char** argv) {
                 winding::run_compute_check(context, shader, elements.value_or(1025), std::cout);
             }
             if (terminal_winding) (void)winding::run_winding(context, *testcase, *mesh, expected, executable_directory(argv[0]) / "shaders", brute_options, std::cout);
+            if (evaluation) {
+                winding::EvaluationOptions run; run.slice=brute_options.slice; run.resolution=brute_options.resolution; run.output=brute_options.output;
+                evaluation_passed=winding::evaluate_case(context,*testcase,*mesh,expected,executable_directory(argv[0])/"shaders",run,std::cout).passed;
+            }
             if (ray_query_check) winding::run_ray_query_check(context, executable_directory(argv[0]) / "shaders/intersections.comp.spv",
                 mesh ? &*mesh : nullptr, testcase ? &*testcase : nullptr, std::cout);
         } // Destroy Vulkan objects before checking cleanup diagnostics.
         std::cout << "\nShutdown complete. Validation errors: " << messages.errors.load()
                   << ", warnings: " << messages.warnings.load() << '\n';
-        return messages.errors.load() == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+        return messages.errors.load() == 0 && evaluation_passed ? EXIT_SUCCESS : EXIT_FAILURE;
     } catch (const std::exception& error) {
         std::cerr << "Error: " << error.what() << '\n';
         return EXIT_FAILURE;
