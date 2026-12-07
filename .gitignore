@@ -3,6 +3,7 @@
 /out/
 /.vs/
 *.user
+/CMakeUserPresets.json
 
 # Browser artifacts created while reading shared conversations.
 /.playwright-mcp/

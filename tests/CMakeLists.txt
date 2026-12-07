@@ -1,0 +1,3 @@
+add_executable(device_selection_tests device_selection_tests.cpp)
+target_link_libraries(device_selection_tests PRIVATE winding_vulkan)
+add_test(NAME device_selection COMMAND device_selection_tests)

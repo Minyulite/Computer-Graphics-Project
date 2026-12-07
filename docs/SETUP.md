@@ -1,0 +1,115 @@
+# Checkpoint 1: Vulkan startup and device capabilities
+
+## What works now
+
+`winding_lab` is a command-line C++20 program. It creates a Vulkan instance,
+enumerates physical GPUs, checks project requirements, selects a suitable GPU,
+creates a logical device and compute queue, prints a report, and destroys those
+objects in reverse order. It submits no GPU work and opens no window yet.
+
+## Build and run on Windows
+
+Use CMake 3.24 or newer, Visual Studio 2022 with the C++ desktop tools and Windows
+SDK, and a Vulkan SDK with Vulkan 1.3 or newer and `glslc`. These tools were
+already installed on the development machine. This checkpoint downloads no
+dependencies and does not need GLFW or a vcpkg toolchain.
+
+From the repository root in PowerShell:
+
+```powershell
+cmake --preset windows-msvc
+cmake --build --preset debug
+.\build\msvc\bin\Debug\winding_lab.exe --info
+ctest --preset debug
+```
+
+The configure preset pins the Visual Studio 2022 generator and x64 architecture
+and uses `build/msvc/`. This avoids the old MinGW compiler and cached generator
+issues from the graphics labs. In VS Code with CMake Tools, select the
+`windows-msvc` configure preset and the `debug` build preset. No global PATH or
+machine-specific checked-in toolchain path is needed for this preset.
+
+Release commands:
+
+```powershell
+cmake --build --preset release
+.\build\msvc\bin\Release\winding_lab.exe --info
+ctest --preset release
+```
+
+Other toolchains can use ordinary `cmake -S . -B <separate-build-directory>`
+configuration. Do not reuse a directory configured with a different generator
+or compiler. Other platforms have not been verified in this checkpoint.
+
+## Options
+
+| Option | Behavior |
+| --- | --- |
+| No options, or `--info` | Initialize Vulkan and print the capability report |
+| `--device INDEX` | Request a GPU by the index in the report; requirements still apply |
+| `--validation` | Require Khronos validation and synchronization validation |
+| `--no-validation` | Disable validation explicitly |
+| `--help` | Print usage without initializing Vulkan |
+
+Debug defaults to validation enabled; Release defaults to disabled. If the
+validation layer is missing in a Debug run, the program fails with an actionable
+message. Vulkan validation errors make the run fail, including errors during
+shutdown. Warnings are printed and counted separately.
+
+## GPU requirements and selection
+
+Required for this implementation path:
+
+- Vulkan 1.3 or newer.
+- `VK_KHR_acceleration_structure`, `VK_KHR_ray_query`, and
+  `VK_KHR_deferred_host_operations` device extensions.
+- `accelerationStructure`, `rayQuery`, `bufferDeviceAddress`, and
+  `synchronization2` features.
+- A compute queue with valid GPU timestamp support.
+
+FP64 is queried and enabled if supported; it is optional for the FP32 methods.
+A future FP64 reference mode must require it explicitly. Enabling a feature is
+separate from querying support, so device creation uses a fresh feature chain
+containing the features needed by this project.
+
+The application filters unsupported devices first, then prefers a discrete GPU,
+FP64 support, and larger device-local heap capacity, in that order. It does not
+assume that device 0 is the NVIDIA GPU. A manual override that selects an
+unsupported device fails with the reasons for rejection. The report's heap
+capacity is not a measurement of currently free VRAM.
+
+## Source walkthrough
+
+| File | Responsibility |
+| --- | --- |
+| `src/app/main.cpp` | Parse options, own the application lifetime, and return a failure code on errors |
+| `src/vulkan/context.hpp` / `.cpp` | Create/destroy Vulkan objects, collect capabilities, receive validation messages, and print the report |
+| `src/vulkan/device_selection.hpp` / `.cpp` | Describe requirements and choose among capability records |
+| `tests/device_selection_tests.cpp` | Exercise selection with simulated devices, including an unsuitable first GPU and a discrete GPU missing ray queries |
+| `CMakePresets.json` | Reproducible Windows generator, architecture, build, and test settings |
+
+A physical device represents the available hardware. A logical device is the
+application's configured connection to that hardware, with explicitly enabled
+features. A queue is where later checkpoints will submit GPU commands. Creating
+them successfully proves startup works; it does not measure shader performance.
+
+## Verification boundary
+
+Verified on 2026-12-07 with Visual Studio 2022 (MSVC 19.42), Vulkan SDK
+1.4.357, and the RTX 3050 Ti Laptop GPU using NVIDIA driver 610.62. Debug and
+Release builds passed, device-selection CTest passed in both configurations,
+and 11 CLI/startup checks passed. Successful Vulkan startup runs reported zero
+validation errors and warnings. Unsupported Intel GPU selection and invalid
+arguments were rejected with failure exit codes.
+
+Verify Debug startup with validation, Release startup, device-selection tests,
+and rejection of unsupported or invalid device overrides. Actual numerical
+algorithms, timestamps around GPU work, barriers for resources, shaders, and
+heatmaps belong to later checkpoints. The next agreed checkpoint is loading
+testcase manifests and OBJ meshes without changing their orientation or topology.
+
+Implementation references:
+
+- [Khronos: enabling features](https://docs.vulkan.org/guide/latest/enabling_features.html)
+- [Khronos: validation overview](https://docs.vulkan.org/guide/latest/validation_overview.html)
+- [Acceleration-structure extension dependencies](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_acceleration_structure.html)
