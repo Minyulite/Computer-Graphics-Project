@@ -5,6 +5,10 @@ The three initial case directories contain draft manifests only; their meshes,
 slice settings, and evaluation parameters have not been generated or finalized.
 `case.template.json` illustrates the complete shape of a manifest.
 
+Pending validation and benchmark concerns are recorded in
+[review notes](REVIEW_NOTES.md). Implementation can proceed with the current
+input contract while these testcase refinements are deferred.
+
 ## Triangle mesh: OBJ
 
 Use a simple text subset of Wavefront OBJ:
@@ -115,6 +119,66 @@ expected winding number from whether a rendered image looks plausible.
 Record generator parameters and random seeds when procedural meshes are added.
 Use parameter variants within each family rather than relying on a single image
 to establish a general performance or correctness claim.
+
+### Generated cases
+
+All meshes, manifests and previews come from one deterministic script
+(numpy + matplotlib only):
+
+```powershell
+python tools/generate_testcases/generate.py
+```
+
+Each family directory holds the primary case plus `variants/<name>/` cases with
+the same layout (`case.json`, optional `mesh.obj`, `generator.json`). A
+variant's `mesh` / `expected_samples` paths may point back to the family's files.
+`generator.json` records the seed, shape parameters and measured edge
+statistics (`|B|`, `|B|/|F|`, Euler characteristic, orientation consistency).
+
+| Case | Mesh | Variants |
+| --- | --- | --- |
+| `01-typical` | Closed trefoil-knot tube, 19 200 faces, genus 1 | `small-hole`: one real opening (`|B|/|F|` ≈ 0.001) |
+| `02-edge-vertex` | Octahedron on a 2^-4 lattice, 8 192 faces. Pixel pitch 2^-8 and the slice is a lattice plane, so +x rays hit edge interiors and (every 16th row) vertices. At 1920×1080 only about half the rows land exactly (see note below); the rest miss by about one FP32 ulp | `offset-1e-06` … `offset-1e-03`: slice nudged off the lattice in y and z |
+| `03-high-boundary` | The 01 knot as a full triangle soup (private vertices, zero gap, `|B|/|F|` = 3) | `unweld-r0.001/0.01/0.1/1.0`: zero-gap boundary ratios; `soup-shrink-0.9/0.7`: soup with real gaps |
+
+Proposal ablations (variants under `01-typical` and `02-edge-vertex`):
+
+| Variant | Purpose | Notes |
+| --- | --- | --- |
+| `res-512`, `res-1024`, `res-1440p` | Ablation 2: query count 512², 1024², 2560×1440 (base is 1920×1080) | Same mesh. 01 uses a square extent for square resolutions. 02 keeps a dyadic pixel pitch (2^-7 at 512², else 2^-8). 512² and 1024² are 100 % exact; 2560×1440 is partly exact like 1920×1080 |
+| `scale-100k`, `scale-1m` (01) | Scaling: 100 000 and 1 000 000 faces | Same knot curve and tube radius |
+| `scale-131k`, `scale-2m` (02) | Scaling: n = 128 and 512 (131 072 and 2 097 152 faces) | Same octahedron and slice, so the field is identical; the lattice must stay a power of two, so there is no exact 1M version. At n = 512 every pixel row hits vertices |
+
+Scaling meshes are not in git (`.gitignore`); create them with
+`python tools/generate_testcases/generate.py --parts scaling` (several minutes,
+runs after `base`). Their manifests are committed. Large variants have no
+per-case PNG/HTML; see `overview-scaling.png`.
+
+**Exactness note for 02.** The contract formula divides by the width/height.
+That division is exact only for power-of-two sizes. At 1920×1080 about 53 % of
+columns and 47 % of rows land exactly on the lattice (FP32 and FP64 alike);
+the others are off by at most 2.4e-7 in FP32 (4.4e-16 in FP64). That still
+leaves the rays on or within one ulp of an edge, which is the classic
+inconsistent-rounding failure, but only `res-512` and `res-1024` guarantee
+every ray hits an edge exactly. Each 02 variant records this in
+`generator.json` under `pixel_alignment`.
+
+Zero-gap unwelding changes topology but not geometry, so those variants have
+exactly the winding field of case 01; the generator asserts this. Only
+`small-hole` and `soup-shrink-*` have genuinely fractional fields and use
+`expected_samples: null`.
+
+Expected samples: case 01/03 use points on the knot centreline (`w = 1`) and
+outside the bounding box (`w = 0`); case 02 uses analytic values
+(`|x|+|y|+|z| < 2`). All are checked against the float64 brute-force reference
+when generated.
+
+Previews in `docs/previews/`: `<case>.png` (mesh render with the slice plane +
+reference heatmap), `overview-0N.png` (all variants on one colour scale), and
+`<case>.html`, a self-contained WebGL2 viewer (drag to rotate, wheel to zoom,
+shift+drag to pan, toggle the slice heatmap). Heatmap scale: viridis on
+`[0, 1]`; magenta marks `w < -0.001`, red marks `w > 1.001`. Preview heatmaps
+are sub-sampled (every 6th or 8th pixel) and are not the benchmark reference.
 
 ## Generated results
 

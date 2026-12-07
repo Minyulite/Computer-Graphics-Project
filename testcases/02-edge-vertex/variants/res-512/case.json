@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "02-edge-vertex/res-512",
+  "status": "ready",
+  "purpose": "Ablation 2 (query count): case 02 at 512x512, still lattice-aligned (pitch 2^-7, lattice every 8 px).",
+  "comparison": ["paper_robust", "ray_retry"],
+  "mesh": "../../mesh.obj",
+  "slice": {
+    "origin": [0.00390625, 0.00390625, 1.0],
+    "axis_u": [1.0, 0.0, 0.0],
+    "axis_v": [0.0, 1.0, 0.0],
+    "extent": [4.0, 4.0],
+    "resolution": [512, 512]
+  },
+  "ray_direction": [1.0, 0.0, 0.0],
+  "retry": {
+    "barycentric_epsilon": 1e-05,
+    "max_retries": 2,
+    "directions": [[0.40824829, 0.577350269, 0.707106781], [0.620173673, 0.277350098, 0.733799386]],
+    "fallback": "brute_force"
+  },
+  "evaluation": {
+    "reference_precision": "float64",
+    "surface_exclusion_distance": 0.002,
+    "classification_threshold": 0.5,
+    "expected_samples": "../../expected_samples.csv"
+  }
+}

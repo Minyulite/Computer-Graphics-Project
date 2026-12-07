@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "01-typical/small-hole",
+  "status": "ready",
+  "purpose": "Closed knot with one small real opening (controlled boundary); w dips near the hole.",
+  "comparison": ["brute_force", "paper_robust"],
+  "mesh": "mesh.obj",
+  "slice": {
+    "origin": [0.51, 0.0, 0.6],
+    "axis_u": [1.0, 0.0, 0.0],
+    "axis_v": [0.0, 1.0, 0.0],
+    "extent": [12.8, 7.2],
+    "resolution": [1920, 1080]
+  },
+  "ray_direction": [1.0, 0.0, 0.0],
+  "retry": null,
+  "evaluation": {
+    "reference_precision": "float64",
+    "surface_exclusion_distance": 0.01,
+    "classification_threshold": 0.5,
+    "expected_samples": null
+  }
+}
