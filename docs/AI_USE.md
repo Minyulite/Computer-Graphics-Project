@@ -96,6 +96,32 @@ SPIR-V validates for Vulkan 1.3 with Shader/Float64 capabilities. Testcases rema
 unchanged. Numerical distance rounding, broader experiment coverage, warm
 performance/memory measurement and team source review remain explicit limits.
 
+Checkpoint 14 (2026-12-08, Codex): implemented `--viewer` with a linked 3D mesh,
+translucent finite slice plane, manifest method pair and absolute-difference
+panel. Added display-only effective-input normalization, Vulkan closest-hit
+surface shading with a static display BLAS/TLAS, original bitmap font/legends,
+fixed error scale, orbit/wheel/camera reset and frame-safe view uploads. Reused
+the window/swapchain and cancellation loop, separating camera and winding
+revisions. Both fields and plane publish one completed offset atomically;
+final CSV retains numerical values, raw differences and per-method flags.
+Updated CLI/build integration, instructions and handoff. Winding kernels and
+testcase inputs are unchanged. Formal FP64/distance accuracy stays in --evaluate.
+
+Verification: standard Debug/Release builds and all 46 enabled CTests passed
+with zero validation errors/warnings in successful GPU checks. Five new tests
+cover normalized geometry, linked offsets, camera basis/limits, physical layout,
+15 rejected CLI combinations, GPU winding/difference colors and orientation,
+invalid markers, actual mesh/plane pixels, orbit/zoom/reset without invalidating
+work, resize, stale cancellation and latest-slice publication. Analytic initial
+and final octahedron exports each contain 576 correct pairs; final effective
+z=2.2 gives zero winding. Typical 2,304-query and small-hole/shrunken-soup
+576-query fields match evaluation exports exactly. Losslessly converted GPU
+captures were inspected, including nonzero/invalid difference fixtures and
+fragmented geometry. Comparison SPIR-V validates for Vulkan 1.3 with no Float64
+capability. A palette-fixture red channel and a potential label index beyond
+its text were corrected before verification. Performance/memory optimization
+and team source review remain pending; no real-time target is certified.
+
 Checkpoint 7 build correction: the first regular Debug build copied the new
 heatmap shader before the link failed on the running executable. Its old
 runtime shader was restored atomically from checkpoint 6's committed source

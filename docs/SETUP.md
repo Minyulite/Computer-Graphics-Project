@@ -39,6 +39,8 @@ fallback, counters and current limitations.
 Checkpoint 13 adds headless `--evaluate` for the manifest's method pair, shared
 distance exclusions, numerical gates and CSV/JSON reports. See
 [accuracy evaluation instructions](EVALUATION.md).
+Checkpoint 14 adds `--viewer` for the 3D mesh/plane, linked slice slider, paired
+research methods and absolute difference. See [viewer instructions](COMPARISON_VIEWER.md).
 
 ## Build and run on Windows
 

@@ -34,6 +34,17 @@ add_custom_command(
 add_custom_target(winding_heatmap_shader DEPENDS "${heatmap_spv}")
 set(WINDING_HEATMAP_SPV "${heatmap_spv}" PARENT_SCOPE)
 
+set(comparison_spv "${CMAKE_CURRENT_BINARY_DIR}/comparison.comp.spv")
+add_custom_command(
+    OUTPUT "${comparison_spv}"
+    COMMAND Vulkan::glslc --target-env=vulkan1.3 -Werror "-I${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/visualization/comparison.comp" -o "${comparison_spv}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/visualization/comparison.comp" "${CMAKE_CURRENT_SOURCE_DIR}/common/view_font.glsl"
+    VERBATIM
+)
+add_custom_target(winding_comparison_shader DEPENDS "${comparison_spv}")
+set(WINDING_COMPARISON_SPV "${comparison_spv}" PARENT_SCOPE)
+
 set(ray_query_spv "${CMAKE_CURRENT_BINARY_DIR}/intersections.comp.spv")
 add_custom_command(
     OUTPUT "${ray_query_spv}"

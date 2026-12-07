@@ -19,12 +19,12 @@ add_library(winding_evaluation STATIC evaluation/metrics.cpp evaluation/evaluate
 target_link_libraries(winding_evaluation PUBLIC winding_algorithms)
 target_include_directories(winding_evaluation SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
 
-add_library(winding_visualization STATIC visualization/gradient_window.cpp visualization/heatmap_window.cpp)
-target_link_libraries(winding_visualization PUBLIC winding_vulkan)
+add_library(winding_visualization STATIC visualization/gradient_window.cpp visualization/heatmap_window.cpp visualization/comparison_view.cpp)
+target_link_libraries(winding_visualization PUBLIC winding_vulkan winding_algorithms)
 if(WIN32)
     target_link_libraries(winding_visualization PRIVATE user32)
 endif()
-add_executable(winding_lab app/main.cpp app/brute_force_run.cpp app/heatmap_run.cpp app/ray_query_check.cpp)
+add_executable(winding_lab app/main.cpp app/brute_force_run.cpp app/heatmap_run.cpp app/comparison_run.cpp app/ray_query_check.cpp)
 target_link_libraries(winding_lab PRIVATE winding_vulkan winding_inputs winding_algorithms winding_visualization winding_evaluation)
 set_target_properties(winding_lab PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
@@ -45,6 +45,8 @@ add_custom_target(winding_runtime_shaders
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${WINDING_HEATMAP_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/heatmap.comp.spv"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${WINDING_COMPARISON_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/comparison.comp.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${WINDING_RAY_QUERY_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/intersections.comp.spv"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${WINDING_PAPER_BASE_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/paper_base.comp.spv"
@@ -56,7 +58,7 @@ add_custom_target(winding_runtime_shaders
         "${WINDING_SURFACE_DISTANCE_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/surface_distance.comp.spv"
     VERBATIM
 )
-add_dependencies(winding_runtime_shaders winding_shaders winding_gradient_shader winding_brute_force_fp32_shader winding_brute_force_fp64_shader winding_heatmap_shader winding_ray_query_shader winding_paper_base_shader winding_paper_robust_shader winding_ray_retry_shader winding_surface_distance_shader)
+add_dependencies(winding_runtime_shaders winding_shaders winding_gradient_shader winding_brute_force_fp32_shader winding_brute_force_fp64_shader winding_heatmap_shader winding_comparison_shader winding_ray_query_shader winding_paper_base_shader winding_paper_robust_shader winding_ray_retry_shader winding_surface_distance_shader)
 add_dependencies(winding_lab winding_runtime_shaders)
 
 foreach(target winding_vulkan winding_inputs winding_algorithms winding_visualization winding_evaluation winding_lab)

@@ -7,9 +7,10 @@ on interactive 2D slices through static triangle meshes. The proposal targets
 1920 x 1080 queries in at most 16.6 ms of GPU time, with an 8 ms stretch target.
 These are targets, not measured results.
 
-The proposed final viewer also includes a rotatable 3D mesh and translucent
-slice plane linked to the same slider and paired heatmaps. That display is
-recorded as checkpoint 14 in [the roadmap](ROADMAP.md) and is not implemented yet.
+Checkpoint 14's [`--viewer`](COMPARISON_VIEWER.md) includes a rotatable 3D mesh
+and translucent slice plane linked to the same slider, paired method heatmaps
+and a raw absolute-difference display. Reference-based accuracy checks remain
+in the separate evaluation command. Performance targets remain unverified.
 
 ## Methods
 

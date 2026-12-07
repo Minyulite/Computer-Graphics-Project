@@ -1,6 +1,6 @@
 # Project handoff
 
-Updated 2026-12-08 after checkpoint 13. Inspect Git status/history before resuming.
+Updated 2026-12-08 after checkpoint 14. Inspect Git status/history before resuming.
 
 ## Git and user preferences
 
@@ -22,17 +22,21 @@ Updated 2026-12-08 after checkpoint 13. Inspect Git status/history before resumi
   Inspect Git history for its hash. The earlier title-approval preference still
   applies to future commits unless a later instruction delegates that choice.
   Do not request approval again for checkpoints 9-12.
-- Checkpoint 13: `feat: add shared winding accuracy evaluation`. The user
+- Checkpoint 13: `50ab9bf`, `feat: add shared winding accuracy evaluation`. The user
   approved this exact title; its source, tests and documentation are committed
   together. Inspect Git history for its hash. Do not request approval again
   for checkpoints 9-13; future commit titles still require approval.
+- Checkpoint 14: `feat: add linked 3D winding comparison viewer`. The user
+  approved this exact title; source, tests and documentation are committed
+  together. Inspect Git history for the hash. Do not request approval again
+  for checkpoints 9-14; future commit titles still require approval.
 - Separate local source snapshots preserve the earlier states:
   `results/checkpoint10/checkpoint9-source/` (29 files) and
   `results/checkpoint11/checkpoint10-source/` (32 files), each with SHA256
   manifest and tracked diff. These are ignored development artifacts and are
   not build inputs. They were used to preserve separate checkpoint commits.
 - Standard executable paths are unchanged: `build/msvc/bin/Debug/winding_lab.exe`
-  and the corresponding Release path. Both contain checkpoint 13. No app was
+  and the corresponding Release path. Both contain checkpoint 14. No app was
   left running after verification. Historical `build/slider-msvc` output is older.
 - Work incrementally. Future roadmap items are context, not blanket approval
   to implement all remaining features. Testcase changes remain deferred.
@@ -94,10 +98,25 @@ Empty eligible sets and invalid eligible pairs fail; saved reference checks
 must also pass when expected values exist. CSV and JSON are exported even when
 the numerical check fails, and the CLI returns exit 1. See EVALUATION.md.
 
+Checkpoint 14 adds `--viewer`: a 1280 x 800 two-by-two 3D mesh/plane, first
+method, second method and raw absolute-difference view. Camera orbit/zoom/C
+reset is independent of the winding revision. The slider requests an offset;
+the plane and all fields stay on the last completed offset until both methods
+finish. Slice work cancels on a newer request; camera motion does not cancel it.
+The display uses a separate normalized geometry BLAS/TLAS built once per window,
+nearest-surface shading, and depth-tested translucent finite plane. Numerical
+methods retain the original effective inputs and cached ray evaluators. Error
+scale is fixed, defaults to 1e-4 and can be set with --error-max. The viewer has
+no FP64 reference or distance mask; use --evaluate separately. It exports only
+the last completed slice with both methods, differences and flags. Legacy
+method/precision viewers and their CSV schemas remain available.
+
 ## Commands
 
 ```powershell
 cmake --build --preset debug
+.\build\msvc\bin\Debug\winding_lab.exe --viewer --case testcases/02-edge-vertex/case.json --resolution 64 36
+.\build\msvc\bin\Debug\winding_lab.exe --viewer --case testcases/01-typical/case.json --resolution 64 36 --error-max 1e-7 --output results/comparison.csv
 .\build\msvc\bin\Debug\winding_lab.exe --evaluate --case testcases/02-edge-vertex/case.json --slice --resolution 32 18 --output results/evaluation-aligned.csv
 .\build\msvc\bin\Debug\winding_lab.exe --evaluate --case testcases/03-high-boundary/case.json --output results/evaluation-unwelded.csv
 .\build\msvc\bin\Debug\winding_lab.exe --ray-retry --case testcases/03-high-boundary/case.json --compare-fp64 --output results/ray-retry.csv
@@ -114,7 +133,38 @@ indices are scheduled retries, and -1 means direct fallback. Flags preserve
 warning history; bit 256 marks a final invalid value. Retry flags 32/128/1024
 mean accepted-after-retry/exhausted/actually-retried and differ from patch flags.
 
-## Checkpoint 13 verification
+## Checkpoint 14 verification
+
+- Standard Debug and Release builds and all **46 enabled CTests** passed on
+  2026-12-08, with zero validation errors/warnings in successful GPU checks.
+  There are eight CPU and 38 GPU tests. Debug total 70.19 s; Release 52.21 s.
+- CPU checks cover effective-input display normalization without numerical mesh
+  mutation, world-unit slice offsets, orthonormal camera basis, orbit/zoom limits,
+  physical aspect, camera hit regions, tiny/resized layouts and invalid metadata.
+  The CLI rejects 15 invalid viewer combinations before Vulkan startup.
+- GPU fixtures check independent winding/difference palettes, up-v orientation,
+  non-finite markers, actual mesh and translucent-plane pixels, camera events
+  during an evaluation without cancellation, camera reset, resize, stale-slice
+  cancellation and latest publication. Camera events cause no extra winding
+  evaluation; the synthetic case has exactly two completed and one cancelled job.
+- Actual aligned initial/final CSVs each contain 576 analytic values for both
+  methods with correct absolute differences. The final outside plane is effective
+  z=2.200000047683716, both fields zero. The four CSVs were independently checked
+  in both configurations; Debug/Release exports are byte-identical.
+  Losslessly converted captures under
+  `results/checkpoint14/` were inspected: original/final plane, matching method
+  fields, dark zero difference, synthetic colored/invalid differences, closed
+  typical and fragmented soup. Raw tests/captures are also under
+  `build/msvc/tests/comparison/{Debug,Release}/`.
+- Additional Release/validation runs: typical 64 x 36 (2,304 queries), small-hole
+  32 x 18 (576), and shrunken-soup-0.7 32 x 18 (576). Viewer numerical fields and
+  coordinates match corresponding `--evaluate` exports exactly (maximum
+  difference zero); the viewer CSV difference is the unclipped absolute value.
+- Comparison SPIR-V validates for Vulkan 1.3 with Shader/ImageQuery/RayQueryKHR
+  capabilities and no Float64 requirement. Winding kernels and testcase files
+  are untouched. Frame-time/memory/speedup claims remain unverified.
+
+## Retained checkpoint 13 verification
 
 - Standard Debug and Release builds and all **41 enabled CTests** passed on
   2026-12-08, with zero validation errors/warnings in successful GPU checks.
@@ -227,12 +277,12 @@ Final experiment coverage is still pending. No 1080p/16.6 ms, warm speedup or
 256 MiB overhead target is certified.
 Per-tile submissions/fence waits still prioritize correctness and cancellation.
 
-Checkpoint 14 is next: the 3D mesh with a translucent slice plane, shared slider,
-paired research-method heatmaps and error views. Those views are not implemented
-yet. The user observed slow slider updates; the current loop retains the last
-completed field and cancels superseded work. Many small submissions/fence waits
-and Debug validation add overhead. Optimization remains checkpoint 15, and this
-checkpoint does not alter the renderer or live calculation pipeline.
+Checkpoint 15 is next: optimize reuse/submissions and measure separate winding,
+display, whole update and memory costs before assessing the full-resolution
+target. The user observed slow slider updates; many small submissions/fence
+waits, per-job brute-force setup and Debug validation still add overhead. The
+comparison viewer has additional display geometry/AS storage to account for.
+Checkpoint 16 remains the final three-family experiments and report.
 
 Do not regenerate or edit testcases. The user deferred the concerns in
 `testcases/REVIEW_NOTES.md`: saved CSVs are not the deliberately aligned stress

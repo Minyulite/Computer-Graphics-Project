@@ -24,6 +24,12 @@ add_executable(evaluation_metrics_tests evaluation_metrics_tests.cpp)
 target_link_libraries(evaluation_metrics_tests PRIVATE winding_evaluation)
 add_test(NAME evaluation_metrics COMMAND evaluation_metrics_tests)
 
+add_executable(comparison_view_tests comparison_view_tests.cpp)
+target_link_libraries(comparison_view_tests PRIVATE winding_visualization)
+add_test(NAME comparison_view COMMAND comparison_view_tests)
+add_test(NAME comparison_cli COMMAND "${CMAKE_COMMAND}" "-DWINDING_LAB=$<TARGET_FILE:winding_lab>"
+    "-DCASE_PATH=${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" -P "${CMAKE_CURRENT_SOURCE_DIR}/comparison_cli.cmake")
+
 # Explicitly opt in: these exercise the real shader, driver, synchronization,
 # readback, and bounds guards and require the project's Vulkan device features.
 if(WINDING_ENABLE_GPU_TESTS)
@@ -101,6 +107,19 @@ if(WINDING_ENABLE_GPU_TESTS)
         set_tests_properties(compute_check_${count} PROPERTIES LABELS gpu TIMEOUT 60)
     endforeach()
     if(WIN32)
+        add_executable(comparison_gpu_tests comparison_gpu_tests.cpp)
+        target_link_libraries(comparison_gpu_tests PRIVATE winding_visualization)
+        add_dependencies(comparison_gpu_tests winding_comparison_shader)
+        add_test(NAME comparison_gpu COMMAND comparison_gpu_tests "${WINDING_COMPARISON_SPV}" "${CMAKE_CURRENT_BINARY_DIR}/comparison/$<CONFIG>")
+        add_test(NAME comparison_initial COMMAND winding_lab --viewer
+            --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --resolution 32 18 --hidden --frames 2 --validation
+            --capture "${CMAKE_CURRENT_BINARY_DIR}/comparison/$<CONFIG>/initial.ppm"
+            --output "${CMAKE_CURRENT_BINARY_DIR}/comparison/$<CONFIG>/initial.csv")
+        add_test(NAME comparison_slider COMMAND winding_lab --viewer --slider-test --resize-test
+            --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --resolution 32 18 --hidden --frames 12 --validation
+            --capture "${CMAKE_CURRENT_BINARY_DIR}/comparison/$<CONFIG>/slider.ppm"
+            --output "${CMAKE_CURRENT_BINARY_DIR}/comparison/$<CONFIG>/slider.csv")
+        set_tests_properties(comparison_gpu comparison_initial comparison_slider PROPERTIES LABELS gpu TIMEOUT 180)
         foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES CMAKE_BUILD_TYPE)
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/${config}")
         endforeach()

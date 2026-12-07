@@ -7,6 +7,7 @@
 #include <memory>
 
 namespace winding {
+struct ComparisonGeometry;
 // Each field is row-major, with row zero at the negative-v side of the slice.
 // Display conversion to float does not change the numerical reference or CSV.
 struct HeatmapData {
@@ -18,6 +19,10 @@ struct HeatmapData {
     bool paper_base = false;
     bool paper_robust = false;
     bool ray_retry = false;
+    std::shared_ptr<const ComparisonGeometry> geometry; // Enables 3D + two methods + absolute difference.
+    std::array<std::uint32_t,2> methods{0,1}; // 0 brute force, 1 robust, 2 retry.
+    float error_max=1e-4f;
+    double displayed_offset=0;
     // Released before the window's Vulkan context, after renderer teardown.
     std::shared_ptr<void> resource_owner;
     bool slider = false;
@@ -46,6 +51,7 @@ struct InteractiveHeatmap {
 };
 struct InteractiveHeatmapResult {
     std::uint32_t completed = 0, cancelled = 0;
+    std::uint32_t camera_changes = 0;
     double displayed_offset = 0;
 };
 InteractiveHeatmapResult run_interactive_heatmap_window(ContextOptions options, ValidationMessages& messages,

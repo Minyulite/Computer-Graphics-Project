@@ -7,7 +7,8 @@ distance mask. All winding, reference and distance calculations run on Vulkan.
 The CPU aggregates the returned values and writes reports.
 
 This is a headless correctness run. The existing heatmap and slider commands
-remain available; the final paired-method/3D viewer is checkpoint 14. Submission
+remain available; checkpoint 14's [paired-method/3D viewer](COMPARISON_VIEWER.md)
+displays raw method differences. Submission
 and slider speed optimization remains checkpoint 15.
 
 ## Run it

@@ -11,7 +11,7 @@ SliderGeometry slider_geometry(VkExtent2D window) {
 }
 void validate_heatmap(const HeatmapData& data) {
     const auto count = std::uint64_t{data.resolution[0]} * data.resolution[1];
-    const auto panes = data.comparison ? 2U : 1U;
+    const auto panes = data.geometry ? 3U : data.comparison ? 2U : 1U;
     if (!count || count > UINT32_MAX / panes || count * panes != data.values.size()) {
         throw std::runtime_error("Heatmap dimensions must match one or two complete fields.");
     }
@@ -24,6 +24,10 @@ void validate_heatmap(const HeatmapData& data) {
     if (data.paper_base && data.primary_fp64) throw std::runtime_error("Paper-base display requires FP32 values.");
     if (data.paper_robust && (data.primary_fp64 || data.paper_base)) throw std::runtime_error("Paper-robust display requires its own FP32 primary field.");
     if (data.ray_retry && (data.primary_fp64 || data.paper_base || data.paper_robust)) throw std::runtime_error("Ray-retry display requires its own FP32 primary field.");
+    if (data.geometry && (data.comparison || data.primary_fp64 || data.paper_base || data.paper_robust || data.ray_retry ||
+        !std::isnormal(data.error_max) || data.error_max<=0 || !std::isfinite(data.displayed_offset) ||
+        data.methods[0]>2 || data.methods[1]>2 || data.methods[0]==data.methods[1]))
+        throw std::runtime_error("Invalid research comparison field metadata.");
 }
 
 HeatmapParameters heatmap_parameters(const HeatmapData& data, VkExtent2D window) {

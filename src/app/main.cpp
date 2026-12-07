@@ -3,6 +3,7 @@
 #include "app/testcase.hpp"
 #include "app/brute_force_run.hpp"
 #include "app/heatmap_run.hpp"
+#include "app/comparison_run.hpp"
 #include "app/ray_query_check.hpp"
 #include "evaluation/evaluate.hpp"
 #include "visualization/gradient_window.hpp"
@@ -15,6 +16,7 @@
 #endif
 
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -55,8 +57,10 @@ void print_help() {
                  "  --compare-fp64   Also run an FP64 reference for the FP32 calculation.\n"
                  "  --output PATH    Export numerical winding values as CSV.\n"
                  "  --heatmap        Compute a slice once, then display it in a Windows window.\n"
+                 "  --viewer         Live 3D mesh/plane, manifest method pair and absolute-difference heatmap.\n"
+                 "  --error-max X    Fixed positive difference scale for --viewer (default 0.0001).\n"
                  "  --interactive    Add a live FP32 slice-position slider to --heatmap.\n"
-                 "  --slider-test    Exercise slider movement and stale cancellation; requires --interactive --frames >= 8.\n"
+                 "  --slider-test    Exercise a live heatmap/viewer, stale cancellation and camera; requires --frames >= 8.\n"
                  "  --ray-query-check  Build BLAS/TLAS and verify all-hit ray traversal (optional case diagnostic).\n"
                  "  --paper-base     Evaluate signed crossings minus boundary cones (uncorrected).\n"
                  "  --paper-robust   Apply the paper's local patch correction and GPU direct fallback.\n"
@@ -101,7 +105,8 @@ int main(int argc, char** argv) {
         bool gradient = false;
         winding::GradientOptions gradient_options;
         bool brute_force = false, precision_specified = false, heatmap = false;
-        bool interactive = false, slider_test = false;
+        bool interactive = false, slider_test = false, viewer=false,error_specified=false;
+        float error_max=1e-4f;
         bool ray_query_check = false, evaluation=false, evaluation_passed=true;
         bool paper_base=false, paper_robust=false, ray_retry=false, method_specified=false;
         winding::WindingRunOptions brute_options;
@@ -116,6 +121,15 @@ int main(int argc, char** argv) {
             if (argument == "--gradient") { gradient = true; continue; }
             if (argument == "--brute-force") { brute_force = true; continue; }
             if (argument == "--heatmap") { heatmap = true; continue; }
+            if (argument == "--viewer") { viewer=true; continue; }
+            if (argument == "--error-max") {
+                if (++i==argc) throw std::runtime_error("--error-max requires a positive finite FP32 number.");
+                const std::string_view value(argv[i]);
+                const auto [end,error]=std::from_chars(value.data(),value.data()+value.size(),error_max);
+                if (error!=std::errc{} || end!=value.data()+value.size() || !std::isnormal(error_max) || error_max<=0)
+                    throw std::runtime_error("--error-max requires a positive finite FP32 number in the normal range.");
+                error_specified=true; continue;
+            }
             if (argument == "--interactive") { interactive = true; continue; }
             if (argument == "--slider-test") { slider_test = true; continue; }
             if (argument == "--ray-query-check") { ray_query_check = true; continue; }
@@ -211,6 +225,9 @@ int main(int argc, char** argv) {
             throw std::runtime_error("Unknown argument: " + std::string(argument) + ". Use --help for usage.");
         }
         if (elements && !compute_check) throw std::runtime_error("--elements requires --compute-check.");
+        if (error_specified && !viewer) throw std::runtime_error("--error-max requires --viewer.");
+        if (viewer && (precision_specified || brute_options.compare_fp64))
+            throw std::runtime_error("--viewer uses the manifest's FP32 method pair; run --evaluate separately for FP64 accuracy.");
         if (evaluation && (precision_specified || brute_options.compare_fp64))
             throw std::runtime_error("--evaluate fixes both methods to FP32 and the reference to FP64; omit --precision/--compare-fp64.");
         if (method_specified && !heatmap) throw std::runtime_error("--method requires --heatmap; use --paper-base, --paper-robust, or --ray-retry for terminal evaluation.");
@@ -219,24 +236,24 @@ int main(int argc, char** argv) {
         if (ray_retry) brute_options.method=winding::WindingMethod::ray_retry;
         if (brute_options.method!=winding::WindingMethod::brute_force && brute_options.precision!=winding::Precision::fp32)
             throw std::runtime_error("Ray methods use FP32; add --compare-fp64 for a brute-force reference.");
-        if (interactive && !heatmap) throw std::runtime_error("--interactive requires --heatmap.");
+        if (interactive && !heatmap && !viewer) throw std::runtime_error("--interactive requires --heatmap or --viewer.");
         if (interactive && (brute_options.precision != winding::Precision::fp32 || brute_options.compare_fp64)) throw std::runtime_error("Interactive preview uses FP32. Run FP64 comparisons separately with the static heatmap or brute-force modes.");
-        if (slider_test && (!interactive || gradient_options.frames < 8)) throw std::runtime_error("--slider-test requires --interactive and --frames of at least 8.");
+        if (slider_test && ((!interactive && !viewer) || gradient_options.frames < 8)) throw std::runtime_error("--slider-test requires --interactive or --viewer and --frames of at least 8.");
         const bool terminal_winding=brute_force || paper_base || paper_robust || ray_retry;
-        if (static_cast<int>(gradient) + static_cast<int>(compute_check) + static_cast<int>(terminal_winding) + static_cast<int>(heatmap) + static_cast<int>(ray_query_check) + static_cast<int>(evaluation)>1 ||
+        if (static_cast<int>(gradient) + static_cast<int>(compute_check) + static_cast<int>(terminal_winding) + static_cast<int>(heatmap) + static_cast<int>(ray_query_check) + static_cast<int>(evaluation) + static_cast<int>(viewer)>1 ||
             static_cast<int>(brute_force)+static_cast<int>(paper_base)+static_cast<int>(paper_robust)+static_cast<int>(ray_retry)>1)
-            throw std::runtime_error("Choose one execution mode: --gradient, --compute-check, --brute-force, --paper-base, --paper-robust, --ray-retry, --heatmap, --evaluate, or --ray-query-check.");
-        if (!terminal_winding && !heatmap && !evaluation && (brute_options.slice || brute_options.resolution || brute_options.compare_fp64 || brute_options.output || precision_specified)) throw std::runtime_error("Winding calculation options require a winding execution mode, --heatmap, or --evaluate.");
-        if ((terminal_winding || heatmap || evaluation) && !case_path) throw std::runtime_error("Winding calculation requires --case PATH.");
-        if (heatmap) {
-            if (!brute_options.resolution) throw std::runtime_error("--heatmap requires an explicit --resolution W H; start with 128 72.");
+            throw std::runtime_error("Choose one execution mode: --gradient, --compute-check, --brute-force, --paper-base, --paper-robust, --ray-retry, --heatmap, --evaluate, --viewer, or --ray-query-check.");
+        if (!terminal_winding && !heatmap && !evaluation && !viewer && (brute_options.slice || brute_options.resolution || brute_options.compare_fp64 || brute_options.output || precision_specified)) throw std::runtime_error("Winding calculation options require a winding execution mode, --heatmap, --viewer, or --evaluate.");
+        if ((terminal_winding || heatmap || evaluation || viewer) && !case_path) throw std::runtime_error("Winding calculation requires --case PATH.");
+        if (heatmap || viewer) {
+            if (!brute_options.resolution) throw std::runtime_error("--heatmap/--viewer requires an explicit --resolution W H; start with 64 36.");
             brute_options.slice = true;
             if (gradient_options.verify) throw std::runtime_error("--verify-gradient requires --gradient.");
         }
         if (brute_options.resolution && !brute_options.slice) throw std::runtime_error("--resolution requires --slice.");
         if (brute_options.compare_fp64 && brute_options.precision == winding::Precision::fp64) throw std::runtime_error("--compare-fp64 requires --precision fp32 (the default).");
-        if (!gradient && !heatmap && (gradient_options.frames || gradient_options.hidden || gradient_options.resize_test || gradient_options.verify || gradient_options.capture)) {
-            throw std::runtime_error("Window options require --gradient or --heatmap.");
+        if (!gradient && !heatmap && !viewer && (gradient_options.frames || gradient_options.hidden || gradient_options.resize_test || gradient_options.verify || gradient_options.capture)) {
+            throw std::runtime_error("Window options require --gradient, --heatmap, or --viewer.");
         }
         if (gradient_options.hidden && !gradient_options.frames) throw std::runtime_error("--hidden requires --frames so the test terminates.");
         if (gradient_options.resize_test && gradient_options.frames < 8) throw std::runtime_error("--resize-test requires --frames of at least 8.");
@@ -258,6 +275,8 @@ int main(int argc, char** argv) {
         }
         if (gradient) {
             winding::run_gradient_window(options, messages, executable_directory(argv[0]) / "shaders/gradient.comp.spv", gradient_options);
+        } else if (viewer) {
+            winding::run_comparison_viewer(options,messages,*testcase,*mesh,executable_directory(argv[0])/"shaders",brute_options,gradient_options,slider_test,error_max);
         } else if (heatmap) {
             const auto shader_directory = executable_directory(argv[0]) / "shaders";
             winding::run_winding_heatmap(options, messages, *testcase, *mesh, expected, shader_directory,

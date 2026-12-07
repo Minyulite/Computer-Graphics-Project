@@ -1,9 +1,12 @@
 #include "visualization/gradient_window.hpp"
 #include "visualization/heatmap_window.hpp"
+#include "visualization/comparison_view.hpp"
+#include "algorithms/ray_query/ray_scene.hpp"
 #include "algorithms/brute_force/brute_force.hpp"
 #include "vulkan/buffer.hpp"
 #include "vulkan/check.hpp"
 #include "vulkan/shader.hpp"
+#include "vulkan/submission.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -28,7 +31,7 @@ constexpr auto window_class = L"WindingGradientWindow";
 
 class NativeWindow {
 public:
-    explicit NativeWindow(bool hidden) {
+    explicit NativeWindow(bool hidden,bool comparison=false) : geometry_enabled(comparison) {
         (void)SetProcessDPIAware();
         instance = GetModuleHandleW(nullptr);
         WNDCLASSW description{};
@@ -37,7 +40,7 @@ public:
         description.lpszClassName = window_class;
         description.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
         if (!RegisterClassW(&description)) throw std::runtime_error("Cannot register the gradient window class.");
-        RECT rectangle{0, 0, 960, 540};
+        RECT rectangle{0, 0, comparison ? 1280L : 960L, comparison ? 800L : 540L};
         AdjustWindowRect(&rectangle, WS_OVERLAPPEDWINDOW, FALSE);
         handle = CreateWindowExW(0, window_class, L"Vulkan compute gradient - Escape to close", WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT, CW_USEDEFAULT, rectangle.right - rectangle.left, rectangle.bottom - rectangle.top,
@@ -81,6 +84,10 @@ public:
         return static_cast<std::uint32_t>(std::lround(65535.0*(requested_offset-slider_minimum)/(slider_maximum-slider_minimum)));
     }
     bool slider_enabled = false, dragging = false;
+    bool geometry_enabled=false,orbiting=false;
+    int orbit_x=0,orbit_y=0;
+    OrbitCamera camera;
+    std::uint32_t camera_revision=0;
     double slider_minimum = 0, slider_maximum = 0, requested_offset = 0;
     std::uint64_t revision = 0;
     HWND handle = nullptr;
@@ -104,11 +111,31 @@ private:
                     if (x >= int(geometry.x)-8 && x <= int(geometry.x+geometry.width)+8 && std::abs(y-int(geometry.y)) <= 16) {
                         self->dragging = true; SetCapture(handle); self->mouse_offset(x); return 0;
                     }
+                    const auto size=self->extent();
+                    if (self->geometry_enabled && size.width && size.height && comparison_layout(size.width,size.height,{1,1}).mesh.contains(x,y)) {
+                        self->orbiting=true; self->orbit_x=x; self->orbit_y=y; SetCapture(handle); return 0;
+                    }
+                }
+                if (message==WM_MOUSEMOVE && self->orbiting) {
+                    if (x!=self->orbit_x || y!=self->orbit_y) {
+                        self->camera.orbit(x-self->orbit_x,y-self->orbit_y); ++self->camera_revision;
+                        self->orbit_x=x; self->orbit_y=y;
+                    }
+                    return 0;
+                }
+                if (message==WM_LBUTTONUP && self->orbiting) { self->orbiting=false; ReleaseCapture(); return 0; }
+                if (message==WM_MOUSEWHEEL && self->geometry_enabled) {
+                    POINT point{x,y}; ScreenToClient(handle,&point);
+                    const auto size=self->extent();
+                    if (size.width && size.height && comparison_layout(size.width,size.height,{1,1}).mesh.contains(point.x,point.y)) {
+                        self->camera.zoom(double(static_cast<short>(HIWORD(wparam)))/120); ++self->camera_revision; return 0;
+                    }
                 }
                 if (message == WM_MOUSEMOVE && self->dragging) { self->mouse_offset(x); return 0; }
                 if (message == WM_LBUTTONUP && self->dragging) { self->mouse_offset(x); self->dragging = false; ReleaseCapture(); return 0; }
-                if (message == WM_CAPTURECHANGED) self->dragging = false;
+                if (message == WM_CAPTURECHANGED) { self->dragging = false; self->orbiting=false; }
                 if (message == WM_KEYDOWN) {
+                    if (wparam=='C' && self->geometry_enabled) { self->camera=OrbitCamera{}; ++self->camera_revision; return 0; }
                     const double step = (self->slider_maximum-self->slider_minimum)/200;
                     if (wparam == VK_LEFT || wparam == VK_DOWN) { self->set_offset(self->requested_offset-step); return 0; }
                     if (wparam == VK_RIGHT || wparam == VK_UP) { self->set_offset(self->requested_offset+step); return 0; }
@@ -207,10 +234,12 @@ public:
         heatmap->slider_position = position;
         parameters.slider_position = position;
     }
+    void set_camera(const OrbitCamera& next) { camera=next; }
     void replace_field(HeatmapData next) {
         validate_heatmap(next);
         if (next.resolution != heatmap->resolution || next.physical_extent != heatmap->physical_extent ||
-            next.comparison != heatmap->comparison || next.primary_fp64 != heatmap->primary_fp64 || next.paper_base!=heatmap->paper_base || next.paper_robust!=heatmap->paper_robust || next.ray_retry!=heatmap->ray_retry) {
+            next.comparison != heatmap->comparison || next.primary_fp64 != heatmap->primary_fp64 || next.paper_base!=heatmap->paper_base || next.paper_robust!=heatmap->paper_robust || next.ray_retry!=heatmap->ray_retry ||
+            next.geometry!=heatmap->geometry || next.methods!=heatmap->methods || next.error_max!=heatmap->error_max) {
             throw std::runtime_error("Interactive heatmap geometry or precision changed unexpectedly.");
         }
         // The previous frame must finish reading this host-visible field before
@@ -296,6 +325,11 @@ public:
     bool draw() {
         if (!swapchain) return false;
         check_result(vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences(frame)");
+        if (research()) {
+            const auto view=comparison_parameters(*heatmap->geometry,camera,extent.width,extent.height,
+                heatmap->methods,heatmap->error_max,heatmap->displayed_offset);
+            view_data->write_bytes(std::as_bytes(std::span(&view,1)));
+        }
         std::uint32_t index = 0;
         const auto acquired = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, available, VK_NULL_HANDLE, &index);
         if (acquired == VK_ERROR_OUT_OF_DATE_KHR) return false;
@@ -304,6 +338,11 @@ public:
         VkCommandBufferBeginInfo begin{}; begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         check_result(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(frame)");
+        if (research() && !scene_visible) {
+            memory_barrier(command,VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR|VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR|VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR|VK_ACCESS_2_SHADER_READ_BIT);
+        }
         image_barrier(command, gradient->image, initialized ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
             VK_IMAGE_LAYOUT_GENERAL, initialized ? VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT : VK_PIPELINE_STAGE_2_NONE,
             initialized ? VK_ACCESS_2_TRANSFER_READ_BIT : VK_ACCESS_2_NONE,
@@ -351,6 +390,7 @@ public:
         check_result(vkResetFences(device, 1, &fence), "vkResetFences");
         check_result(vkQueueSubmit2(context.compute_queue(), 1, &submit, fence), "vkQueueSubmit2(frame)");
         ++submitted_frames;
+        if (research()) scene_visible=true;
         initialized = true;
         VkPresentInfoKHR present{}; present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         present.waitSemaphoreCount = 1; present.pWaitSemaphores = &finished[index];
@@ -374,20 +414,26 @@ public:
     std::uint32_t readback_frames = 0;
     std::uint32_t submitted_frames = 0;
 private:
+    bool research() const { return heatmap && bool(heatmap->geometry); }
     void initialize(const std::filesystem::path& path) {
         const auto words = read_spirv(path);
         VkShaderModuleCreateInfo module{}; module.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
         module.codeSize = words.size() * 4; module.pCode = words.data();
         check_result(vkCreateShaderModule(device, &module, nullptr, &shader), "vkCreateShaderModule(gradient)");
-        const std::array<VkDescriptorSetLayoutBinding, 2> bindings{{
+        const std::array<VkDescriptorSetLayoutBinding, 6> bindings{{
             {0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
-            {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}}};
+            {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {2, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}}};
         VkDescriptorSetLayoutCreateInfo layout{}; layout.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        layout.bindingCount = heatmap ? 2U : 1U; layout.pBindings = bindings.data();
+        layout.bindingCount = research() ? 6U : heatmap ? 2U : 1U; layout.pBindings = bindings.data();
         check_result(vkCreateDescriptorSetLayout(device, &layout, nullptr, &descriptor_layout), "vkCreateDescriptorSetLayout(gradient)");
-        const std::array<VkDescriptorPoolSize, 2> sizes{{{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}}};
+        const std::array<VkDescriptorPoolSize, 3> sizes{{{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, research() ? 4U : 1U},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1}}};
         VkDescriptorPoolCreateInfo pool{}; pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pool.maxSets = 1; pool.poolSizeCount = heatmap ? 2U : 1U; pool.pPoolSizes = sizes.data();
+        pool.maxSets = 1; pool.poolSizeCount = research() ? 3U : heatmap ? 2U : 1U; pool.pPoolSizes = sizes.data();
         check_result(vkCreateDescriptorPool(device, &pool, nullptr, &descriptor_pool), "vkCreateDescriptorPool(gradient)");
         VkDescriptorSetAllocateInfo set{}; set.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         set.descriptorPool = descriptor_pool; set.descriptorSetCount = 1; set.pSetLayouts = &descriptor_layout;
@@ -406,6 +452,23 @@ private:
             write.dstSet = descriptor; write.dstBinding = 1; write.descriptorCount = 1;
             write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; write.pBufferInfo = &info;
             vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+        }
+        if (research()) {
+            view_scene=std::make_unique<RayScene>(context,heatmap->geometry->mesh);
+            view_data=std::make_unique<Buffer>(context,sizeof(ComparisonParameters),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            const auto tlas=view_scene->tlas();
+            VkWriteDescriptorSetAccelerationStructureKHR acceleration{};
+            acceleration.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+            acceleration.accelerationStructureCount=1; acceleration.pAccelerationStructures=&tlas;
+            const VkDescriptorBufferInfo infos[]{view_scene->vertex_data(),view_scene->index_data(),{view_data->handle(),0,sizeof(ComparisonParameters)}};
+            std::array<VkWriteDescriptorSet,4> writes{};
+            for (std::uint32_t i=0;i<4;++i) {
+                auto& w=writes[i]; w.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet=descriptor; w.dstBinding=i+2; w.descriptorCount=1;
+                w.descriptorType=i==0 ? VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                if (i==0) w.pNext=&acceleration; else w.pBufferInfo=&infos[i-1];
+            }
+            vkUpdateDescriptorSets(device,4,writes.data(),0,nullptr);
         }
         const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(HeatmapParameters)};
         VkPipelineLayoutCreateInfo pipeline_info{}; pipeline_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -460,6 +523,7 @@ private:
         if (descriptor_layout) vkDestroyDescriptorSetLayout(device, descriptor_layout, nullptr);
         if (shader) vkDestroyShaderModule(device, shader, nullptr);
         field.reset();
+        view_data.reset(); view_scene.reset();
     }
     const VulkanContext& context;
     VkDevice device;
@@ -467,6 +531,10 @@ private:
     HeatmapData* heatmap;
     HeatmapParameters parameters{};
     std::unique_ptr<Buffer> field;
+    std::unique_ptr<Buffer> view_data;
+    std::unique_ptr<RayScene> view_scene;
+    OrbitCamera camera;
+    bool scene_visible=false;
     VkExtent2D extent{}, last_extent{};
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     std::vector<VkImage> images;
@@ -490,7 +558,7 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
                  const std::filesystem::path& shader_path, const GradientOptions& settings,
                  const std::function<HeatmapData(const VulkanContext&)>& prepare = {}, const InteractiveHeatmap* live = nullptr) {
     // A batch calculation can take time. Show the window once its field is ready.
-    NativeWindow window(prepare ? true : settings.hidden);
+    NativeWindow window(prepare ? true : settings.hidden,live && bool(live->initial.geometry));
     options.instance_extensions = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
     options.create_surface = [&window](VkInstance instance) {
         VkWin32SurfaceCreateInfoKHR create{}; create.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
@@ -541,9 +609,14 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
     std::wstring previous_caption;
     const auto caption = [&](bool calculating) {
         std::wostringstream text;
-        text << std::setprecision(6) << (heatmap->ray_retry ? L"Live ray_retry - requested " : heatmap->paper_robust ? L"Live paper_robust - requested " : heatmap->paper_base ? L"Live paper_base (uncorrected) - requested " : L"Live winding - requested ") << window.requested_offset;
+        if (heatmap->geometry) {
+            const wchar_t* names[]{L"BRUTE",L"ROBUST",L"RETRY"};
+            text<<names[heatmap->methods[0]]<<L" vs "<<names[heatmap->methods[1]]<<L" | ABS DIFF [0, "<<heatmap->error_max<<L"] | requested ";
+        } else text<<(heatmap->ray_retry ? L"Live ray_retry - requested " : heatmap->paper_robust ? L"Live paper_robust - requested " : heatmap->paper_base ? L"Live paper_base (uncorrected) - requested " : L"Live winding - requested ");
+        text<<std::setprecision(6)<<window.requested_offset;
         if (statistics.completed) text << L" | displayed " << statistics.displayed_offset;
         text << (calculating ? L" | calculating" : L" | ready") << L" | arrows / R / Escape";
+        if (heatmap->geometry) text<<L" | drag MESH / wheel / C";
         const auto next = text.str();
         if (next != previous_caption) {
             if (!SetWindowTextW(window.handle, next.c_str())) throw std::runtime_error("Cannot update slice caption.");
@@ -555,6 +628,7 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
         if (size.width == 0 || size.height == 0) return;
         if (window.resized) { renderer.recreate(size); window.resized = false; }
         if (live) renderer.set_slider(window.slider_position());
+        if (window.geometry_enabled) renderer.set_camera(window.camera);
         if (!renderer.draw()) window.resized = true;
         if (frames == renderer.submitted_frames) return;
         frames = renderer.submitted_frames;
@@ -613,6 +687,15 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
         if (!size.width || !size.height) { WaitMessage(); continue; }
         present();
         if (live && live->exercise_slider && exercise_stage == 0 && statistics.completed && frames >= 2) {
+            if (window.geometry_enabled) {
+                const auto rect=comparison_layout(window.extent().width,window.extent().height,{1,1}).mesh;
+                const int x=int(rect.x+rect.width/2),y=int(rect.y+rect.height/2);
+                SendMessageW(window.handle,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
+                SendMessageW(window.handle,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(x+30,y+15));
+                SendMessageW(window.handle,WM_LBUTTONUP,0,MAKELPARAM(x+30,y+15));
+                POINT point{x,y}; ClientToScreen(window.handle,&point);
+                SendMessageW(window.handle,WM_MOUSEWHEEL,MAKEWPARAM(0,120),MAKELPARAM(point.x,point.y));
+            }
             const auto geometry = slider_geometry(window.extent());
             SendMessageW(window.handle, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(geometry.x, geometry.y));
             exercise_stage = 1;
@@ -628,10 +711,12 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
     if (!heatmap) std::cout << ", " << renderer.verified_frames << " gradient images verified";
     std::cout << ".\n";
     if (live) {
+        statistics.camera_changes=window.camera_revision;
         std::cout << "Interactive slice updates: " << statistics.completed << " displayed, " << statistics.cancelled << " cancelled";
         if (statistics.completed) std::cout << "; last displayed offset: " << statistics.displayed_offset << " world units";
         else std::cout << "; no completed slice was displayed or exported";
         std::cout << ".\n";
+        if (window.geometry_enabled) std::cout<<"Camera changes: "<<statistics.camera_changes<<"; camera input does not request winding updates.\n";
     }
     return statistics;
 }

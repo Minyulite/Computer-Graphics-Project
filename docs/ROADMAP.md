@@ -19,15 +19,15 @@ whole remaining project. Commit titles require the user's approval.
 | 11 | Paper's local correction port, common-cone cancellation, bounded GPU fallback and validation | Implemented; original unwelded singular query resolved |
 | 12 | Bounded barycentric ray retries, recomputed cones, defined fallback and per-query counters | Implemented; full accuracy/performance evaluation pending |
 | 13 | Distance-based surface exclusion and final accuracy/classification evaluation using correction/retry/fallback statistics | Implemented; final experiment coverage remains pending |
-| 14 | Final comparison viewer: 3D mesh, translucent slice plane, shared slider, paired method heatmaps and absolute-error display | Next checkpoint |
-| 15 | Optimize resource reuse/submissions, measure GPU/CPU/display costs and memory, assess full resolution | Proposed |
+| 14 | Final comparison viewer: 3D mesh, translucent slice plane, shared slider, paired method heatmaps and absolute-error display | Implemented; error view is raw absolute method difference |
+| 15 | Optimize resource reuse/submissions, measure GPU/CPU/display costs and memory, assess full resolution | Next checkpoint |
 | 16 | Three testcase experiments, suitability assessment, figures, reproducible commands and final report | Proposed |
 
-The 3D mesh-and-plane view was not explicit in the earlier written scope. It
-was proposed after the user showed a mesh with a translucent cutting plane.
-The current application displays 2D slice heatmaps and a slider; it does not
-yet draw the mesh or plane in 3D. The future view should allow camera rotation
-and zoom and use the same plane to drive both comparison heatmaps.
+The 3D mesh-and-plane view was added after the user showed a mesh with a
+translucent cutting plane. It now supports camera rotation/zoom and one shared
+slice for the plane and both method heatmaps. The difference view compares the
+methods directly; reference-based accuracy remains in `--evaluate`. See the
+[viewer instructions](COMPARISON_VIEWER.md).
 
 Checkpoint 10 addresses numerical evaluation of the base formula. It does not
 implement the paper's local auxiliary-mesh correction or the proposed ray retry
