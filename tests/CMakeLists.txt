@@ -15,6 +15,15 @@ add_test(NAME slice_motion COMMAND slice_motion_tests)
 # Explicitly opt in: these exercise the real shader, driver, synchronization,
 # readback, and bounds guards and require the project's Vulkan device features.
 if(WINDING_ENABLE_GPU_TESTS)
+    add_executable(ray_query_gpu_tests ray_query_gpu_tests.cpp)
+    target_link_libraries(ray_query_gpu_tests PRIVATE winding_algorithms)
+    add_dependencies(ray_query_gpu_tests winding_ray_query_shader)
+    add_test(NAME ray_query_gpu COMMAND ray_query_gpu_tests "${WINDING_RAY_QUERY_SPV}")
+    set_tests_properties(ray_query_gpu PROPERTIES LABELS gpu TIMEOUT 120)
+    add_test(NAME ray_query_self_check COMMAND winding_lab --ray-query-check --validation)
+    add_test(NAME ray_query_case COMMAND winding_lab --ray-query-check
+        --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --validation)
+    set_tests_properties(ray_query_self_check ray_query_case PROPERTIES LABELS gpu TIMEOUT 60)
     add_executable(brute_force_gpu_tests brute_force_gpu_tests.cpp)
     target_link_libraries(brute_force_gpu_tests PRIVATE winding_algorithms)
     add_dependencies(brute_force_gpu_tests winding_brute_force_fp32_shader winding_brute_force_fp64_shader)

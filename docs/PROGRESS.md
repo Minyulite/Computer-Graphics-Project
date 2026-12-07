@@ -1,16 +1,28 @@
 # Project handoff
 
 Updated 2026-12-07. Check Git status and recent commits before resuming; these
-notes describe the state at the end of checkpoint 7 development.
+notes describe the state at the end of checkpoint 8 development.
 
 - Branch: `feat/coding`.
 - Checkpoint 5 commit: `bf5815a`, `feat: add Vulkan brute-force winding numbers`.
 - Checkpoint 6 commit: `86b4c98`, `feat: add winding-number heatmap viewer`.
   The user explicitly approved that exact title before the commit was made.
-- Checkpoint 7: live FP32 slice slider implemented and tested. The user
-  approved committing it as `feat: add interactive winding slice slider`;
-  consult Git history for the commit hash. Future commit titles still require
-  the user's approval.
+- Checkpoint 7 commit: `e21776e`, `feat: add interactive winding slice slider`.
+  The user approved the exact title before it was committed. Future commit
+  titles still require the user's approval.
+- Checkpoint 8: GPU BLAS/TLAS builds and all-hit compute ray queries are
+  implemented and tested. The user approved committing them as
+  `feat: add Vulkan acceleration structures and ray queries`; consult Git
+  history for the commit hash. Run the new self-check with
+  `build/msvc/bin/Release/winding_lab.exe --ray-query-check --validation`.
+  `--case PATH` adds raw 8 x 4 slice intersection diagnostics, not winding.
+- All 18 enabled CTests passed in the standard Release and separate Debug
+  builds. The three primary case diagnostics and SPIR-V validation passed.
+  See `docs/RAY_QUERY.md`. The standard Debug viewer was initially running
+  and was left alone. After it exited, the standard Debug build was updated
+  and its analytic self-check passed with zero validation errors/warnings.
+  Normal Debug and Release paths now have checkpoint 8. The separate Debug
+  build also has it; that separate folder's Release remains at checkpoint 7.
 - The standard Debug executable was running and locked during development.
   The user subsequently stopped it. The regular `build/msvc/bin/Debug`
   executable was then rebuilt, its interactive-case smoke test passed, and
@@ -39,8 +51,8 @@ winding methods run on Vulkan. FP64 brute force is a validated numerical
 reference, not another main research comparison. Same effective FP32-rounded
 inputs are promoted for its calculations.
 
-Outstanding algorithm work: acceleration structures and the paper's winding
-formulation, the original robustness correction, bounded retries and fallback,
+Outstanding algorithm work: the paper's winding formulation and boundary
+contribution, the original robustness correction, bounded retries and fallback,
 distance-based near-surface exclusion, numerical evaluation, and full-workload
 performance measurements. The next checkpoint's scope should be agreed before
 starting it; do not infer authorization for the entire remaining project.

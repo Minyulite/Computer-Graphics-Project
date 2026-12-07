@@ -9,7 +9,7 @@ namespace winding {
 
 Buffer::Buffer(const VulkanContext& context, VkDeviceSize bytes, VkBufferUsageFlags usage,
                VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred)
-    : device_(context.device()), bytes_(bytes) {
+    : device_(context.device()), bytes_(bytes), usage_(usage) {
     if (bytes == 0) throw std::runtime_error("Cannot allocate an empty Vulkan buffer.");
     try {
         VkBufferCreateInfo create{};
@@ -37,6 +37,10 @@ Buffer::Buffer(const VulkanContext& context, VkDeviceSize bytes, VkBufferUsageFl
         allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
         allocation.allocationSize = requirements.size;
         allocation.memoryTypeIndex = *chosen;
+        VkMemoryAllocateFlagsInfo address_flags{};
+        address_flags.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO;
+        address_flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+        if (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) allocation.pNext = &address_flags;
         check_result(vkAllocateMemory(device_, &allocation, nullptr, &memory_), "vkAllocateMemory");
         check_result(vkBindBufferMemory(device_, buffer_, memory_, 0), "vkBindBufferMemory");
     } catch (...) {
@@ -46,6 +50,16 @@ Buffer::Buffer(const VulkanContext& context, VkDeviceSize bytes, VkBufferUsageFl
 }
 
 Buffer::~Buffer() { cleanup(); }
+
+VkDeviceAddress Buffer::device_address() const {
+    if (!(usage_ & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT)) throw std::runtime_error("Buffer was not created for device addressing.");
+    VkBufferDeviceAddressInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+    info.buffer = buffer_;
+    const auto address = vkGetBufferDeviceAddress(device_, &info);
+    if (!address) throw std::runtime_error("Buffer device address is null.");
+    return address;
+}
 
 void Buffer::write_bytes(std::span<const std::byte> data, VkDeviceSize offset) {
     if (!(properties_ & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) throw std::runtime_error("Upload memory is not host-visible.");

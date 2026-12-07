@@ -34,6 +34,17 @@ add_custom_command(
 add_custom_target(winding_heatmap_shader DEPENDS "${heatmap_spv}")
 set(WINDING_HEATMAP_SPV "${heatmap_spv}" PARENT_SCOPE)
 
+set(ray_query_spv "${CMAKE_CURRENT_BINARY_DIR}/intersections.comp.spv")
+add_custom_command(
+    OUTPUT "${ray_query_spv}"
+    COMMAND Vulkan::glslc --target-env=vulkan1.3 -Werror
+        "${CMAKE_CURRENT_SOURCE_DIR}/ray_query/intersections.comp" -o "${ray_query_spv}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ray_query/intersections.comp"
+    VERBATIM
+)
+add_custom_target(winding_ray_query_shader DEPENDS "${ray_query_spv}")
+set(WINDING_RAY_QUERY_SPV "${ray_query_spv}" PARENT_SCOPE)
+
 foreach(precision fp32 fp64)
     set(brute_force_spv "${CMAKE_CURRENT_BINARY_DIR}/brute_force_${precision}.comp.spv")
     set(defines)

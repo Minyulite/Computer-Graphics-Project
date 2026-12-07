@@ -3,6 +3,7 @@
 #include "app/testcase.hpp"
 #include "app/brute_force_run.hpp"
 #include "app/heatmap_run.hpp"
+#include "app/ray_query_check.hpp"
 #include "visualization/gradient_window.hpp"
 #include "visualization/heatmap_window.hpp"
 
@@ -31,6 +32,7 @@ void print_help() {
                  "       winding_lab --heatmap --case PATH --resolution W H [--compare-fp64]\n"
                  "                   [--frames N] [--capture image.ppm] [--output values.csv]\n"
                  "       winding_lab --heatmap --interactive --case PATH --resolution W H\n"
+                 "       winding_lab --ray-query-check [--case PATH]\n"
                  "\nInspect inputs, report Vulkan capabilities, or run the selected GPU checkpoint.\n"
                  "  --info           Print the capability report (the default action).\n"
                  "  --case PATH      Load a ready JSON testcase, its OBJ mesh, and optional CSV samples.\n"
@@ -51,6 +53,7 @@ void print_help() {
                  "  --heatmap        Compute a slice once, then display it in a Windows window.\n"
                  "  --interactive    Add a live FP32 slice-position slider to --heatmap.\n"
                  "  --slider-test    Exercise slider movement and stale cancellation; requires --interactive --frames >= 8.\n"
+                 "  --ray-query-check  Build BLAS/TLAS and verify all-hit ray traversal (optional case diagnostic).\n"
                  "  --device INDEX   Use this enumerated GPU, provided it meets the requirements.\n"
                  "  --validation     Require Khronos and synchronization validation.\n"
                  "  --no-validation  Disable validation explicitly.\n"
@@ -89,6 +92,7 @@ int main(int argc, char** argv) {
         winding::GradientOptions gradient_options;
         bool brute_force = false, precision_specified = false, heatmap = false;
         bool interactive = false, slider_test = false;
+        bool ray_query_check = false;
         winding::BruteForceRunOptions brute_options;
 #ifdef NDEBUG
         options.validation = false;
@@ -103,6 +107,7 @@ int main(int argc, char** argv) {
             if (argument == "--heatmap") { heatmap = true; continue; }
             if (argument == "--interactive") { interactive = true; continue; }
             if (argument == "--slider-test") { slider_test = true; continue; }
+            if (argument == "--ray-query-check") { ray_query_check = true; continue; }
             if (argument == "--slice") { brute_options.slice = true; continue; }
             if (argument == "--compare-fp64") { brute_options.compare_fp64 = true; continue; }
             if (argument == "--precision") {
@@ -184,7 +189,7 @@ int main(int argc, char** argv) {
         if (interactive && !heatmap) throw std::runtime_error("--interactive requires --heatmap.");
         if (interactive && (brute_options.precision != winding::Precision::fp32 || brute_options.compare_fp64)) throw std::runtime_error("Interactive preview uses FP32. Run FP64 comparisons separately with the static heatmap or brute-force modes.");
         if (slider_test && (!interactive || gradient_options.frames < 8)) throw std::runtime_error("--slider-test requires --interactive and --frames of at least 8.");
-        if (static_cast<int>(gradient) + static_cast<int>(compute_check) + static_cast<int>(brute_force) + static_cast<int>(heatmap) > 1) throw std::runtime_error("Choose one of --gradient, --compute-check, --brute-force, or --heatmap.");
+        if (static_cast<int>(gradient) + static_cast<int>(compute_check) + static_cast<int>(brute_force) + static_cast<int>(heatmap) + static_cast<int>(ray_query_check) > 1) throw std::runtime_error("Choose one execution mode: --gradient, --compute-check, --brute-force, --heatmap, or --ray-query-check.");
         if (!brute_force && !heatmap && (brute_options.slice || brute_options.resolution || brute_options.compare_fp64 || brute_options.output || precision_specified)) throw std::runtime_error("Winding calculation options require --brute-force or --heatmap.");
         if ((brute_force || heatmap) && !case_path) throw std::runtime_error("Winding calculation requires --case PATH.");
         if (heatmap) {
@@ -229,6 +234,8 @@ int main(int argc, char** argv) {
                 winding::run_compute_check(context, shader, elements.value_or(1025), std::cout);
             }
             if (brute_force) (void)winding::run_brute_force(context, *testcase, *mesh, expected, executable_directory(argv[0]) / "shaders", brute_options, std::cout);
+            if (ray_query_check) winding::run_ray_query_check(context, executable_directory(argv[0]) / "shaders/intersections.comp.spv",
+                mesh ? &*mesh : nullptr, testcase ? &*testcase : nullptr, std::cout);
         } // Destroy Vulkan objects before checking cleanup diagnostics.
         std::cout << "\nShutdown complete. Validation errors: " << messages.errors.load()
                   << ", warnings: " << messages.warnings.load() << '\n';

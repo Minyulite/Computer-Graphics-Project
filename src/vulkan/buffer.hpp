@@ -21,6 +21,7 @@ public:
     VkBuffer handle() const noexcept { return buffer_; }
     VkDeviceSize size() const noexcept { return bytes_; }
     bool coherent() const noexcept { return (properties_ & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0; }
+    VkDeviceAddress device_address() const;
     const void* map_for_read();
     void write_bytes(std::span<const std::byte> data, VkDeviceSize offset = 0);
 
@@ -31,6 +32,7 @@ private:
     VkDeviceMemory memory_ = VK_NULL_HANDLE;
     VkDeviceSize bytes_ = 0;
     VkMemoryPropertyFlags properties_ = 0;
+    VkBufferUsageFlags usage_ = 0;
     void* mapped_ = nullptr;
 };
 

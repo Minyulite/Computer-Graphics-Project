@@ -1,0 +1,49 @@
+#version 460
+#extension GL_EXT_ray_query : require
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) uniform accelerationStructureEXT scene;
+struct Ray { vec4 origin_min; vec4 direction_max; };
+struct Hit { uvec4 counts; vec4 nearest; uvec4 metadata; };
+layout(set = 0, binding = 1, std430) readonly buffer Rays { Ray rays[]; };
+layout(set = 0, binding = 2, std430) writeonly buffer Results { Hit hits[]; };
+layout(push_constant) uniform Parameters { uint base, count, limit; float epsilon; } p;
+
+void main() {
+    uint lane = gl_GlobalInvocationID.x;
+    if (lane >= p.count) return;
+    uint index = p.base+lane;
+    Ray ray = rays[index];
+    float infinity = uintBitsToFloat(0x7f800000u);
+    float invalid = uintBitsToFloat(0x7fc00000u);
+    Hit result = Hit(uvec4(0), vec4(infinity, invalid, invalid, infinity), uvec4(0xffffffffu, 0, 0, 0));
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, scene, gl_RayFlagsNoOpaqueEXT, 0xff,
+                         ray.origin_min.xyz, ray.origin_min.w, ray.direction_max.xyz, ray.direction_max.w);
+    while (rayQueryProceedEXT(query)) {
+        if (rayQueryGetIntersectionTypeEXT(query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) {
+            result.metadata.y |= 2u;
+            continue;
+        }
+        if (result.counts.x == p.limit) {
+            result.metadata.y |= 1u; // Partial counts; never silently treated as complete.
+            rayQueryTerminateEXT(query);
+            break;
+        }
+        ++result.counts.x;
+        if (rayQueryGetIntersectionFrontFaceEXT(query, false)) ++result.counts.y;
+        else ++result.counts.z;
+        vec2 uv = rayQueryGetIntersectionBarycentricsEXT(query, false);
+        float smallest = min(min(uv.x, uv.y), 1.0-uv.x-uv.y);
+        result.nearest.w = min(result.nearest.w, smallest);
+        if (smallest <= p.epsilon) ++result.counts.w;
+        float t = rayQueryGetIntersectionTEXT(query, false);
+        uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
+        if (t < result.nearest.x || (t == result.nearest.x && primitive < result.metadata.x)) {
+            result.nearest.xyz = vec3(t, uv);
+            result.metadata.x = primitive;
+        }
+        // Deliberately do not confirm: keeping the original ray interval
+        // exposes every candidate rather than pruning to a committed nearest hit.
+    }
+    hits[index] = result;
+}

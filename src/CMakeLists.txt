@@ -3,6 +3,7 @@ add_library(winding_vulkan STATIC
     vulkan/device_selection.cpp
     vulkan/buffer.cpp
     vulkan/compute_check.cpp
+    vulkan/submission.cpp
 )
 target_include_directories(winding_vulkan PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(winding_vulkan PUBLIC Vulkan::Vulkan)
@@ -11,7 +12,7 @@ add_library(winding_inputs STATIC app/testcase.cpp app/slice_motion.cpp mesh/mes
 target_include_directories(winding_inputs PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(winding_inputs SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
 
-add_library(winding_algorithms STATIC algorithms/brute_force/brute_force.cpp)
+add_library(winding_algorithms STATIC algorithms/brute_force/brute_force.cpp algorithms/ray_query/ray_scene.cpp)
 target_link_libraries(winding_algorithms PUBLIC winding_vulkan)
 
 add_library(winding_visualization STATIC visualization/gradient_window.cpp visualization/heatmap_window.cpp)
@@ -19,7 +20,7 @@ target_link_libraries(winding_visualization PUBLIC winding_vulkan)
 if(WIN32)
     target_link_libraries(winding_visualization PRIVATE user32)
 endif()
-add_executable(winding_lab app/main.cpp app/brute_force_run.cpp app/heatmap_run.cpp)
+add_executable(winding_lab app/main.cpp app/brute_force_run.cpp app/heatmap_run.cpp app/ray_query_check.cpp)
 target_link_libraries(winding_lab PRIVATE winding_vulkan winding_inputs winding_algorithms winding_visualization)
 set_target_properties(winding_lab PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>"
@@ -39,9 +40,11 @@ add_custom_target(winding_runtime_shaders
         "${WINDING_BRUTE_FORCE_fp64_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/brute_force_fp64.comp.spv"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${WINDING_HEATMAP_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/heatmap.comp.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${WINDING_RAY_QUERY_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/intersections.comp.spv"
     VERBATIM
 )
-add_dependencies(winding_runtime_shaders winding_shaders winding_gradient_shader winding_brute_force_fp32_shader winding_brute_force_fp64_shader winding_heatmap_shader)
+add_dependencies(winding_runtime_shaders winding_shaders winding_gradient_shader winding_brute_force_fp32_shader winding_brute_force_fp64_shader winding_heatmap_shader winding_ray_query_shader)
 add_dependencies(winding_lab winding_runtime_shaders)
 
 foreach(target winding_vulkan winding_inputs winding_algorithms winding_visualization winding_lab)

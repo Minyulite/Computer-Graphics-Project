@@ -22,6 +22,8 @@ Checkpoint 6 adds `--heatmap --case PATH --resolution W H` for winding-number
 images, optional paired precision views, and capture; see [heatmap instructions](HEATMAP.md).
 Checkpoint 7 adds `--heatmap --interactive` for the live slice slider; see
 [slider instructions](SLIDER.md), including the separate development build.
+Checkpoint 8 adds `--ray-query-check` for GPU acceleration-structure builds
+and intersection diagnostics; see [ray-query instructions](RAY_QUERY.md).
 
 ## Build and run on Windows
 
