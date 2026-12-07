@@ -6,6 +6,10 @@ positions, and boundary workload. The exact ray/vertex singularity in the
 unwelded testcase remains explicitly invalid. The paper's original robustness
 correction and our bounded ray retries are still later work.
 
+Subsequent update: [checkpoint 11](PAPER_ROBUST.md) implements the local correction
+in a separate `paper_robust` mode and resolves the original singular query there.
+The `paper_base` behavior and checkpoint 10 measurements below remain unchanged.
+
 ## What went wrong
 
 The direct unit-vector solid-angle formula uses:
@@ -139,7 +143,7 @@ A source snapshot taken before the changes is at
 because checkpoint 9 was awaiting commit-title approval when this work began.
 That local snapshot is for development history, not a required build input.
 
-The next algorithm checkpoint is the original paper robustness correction.
-Its implementation must reuse the stable numerical foundation for the later
-retry comparison. Warm-run throughput and GPU memory/performance targets still
-need separate measurements; improved accuracy is not a speedup claim.
+Checkpoint 11's correction reuses this stable numerical foundation. Bounded
+retries are the next algorithm checkpoint. Warm-run throughput and GPU
+memory/performance targets still need separate measurements; improved accuracy
+is not a speedup claim.

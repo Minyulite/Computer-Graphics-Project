@@ -16,9 +16,23 @@ add_executable(boundary_tests boundary_tests.cpp)
 target_link_libraries(boundary_tests PRIVATE winding_inputs)
 add_test(NAME oriented_boundary COMMAND boundary_tests)
 
+add_executable(robust_topology_tests robust_topology_tests.cpp)
+target_link_libraries(robust_topology_tests PRIVATE winding_inputs)
+add_test(NAME robust_topology COMMAND robust_topology_tests)
+
 # Explicitly opt in: these exercise the real shader, driver, synchronization,
 # readback, and bounds guards and require the project's Vulkan device features.
 if(WINDING_ENABLE_GPU_TESTS)
+    add_executable(paper_robust_gpu_tests paper_robust_gpu_tests.cpp)
+    target_link_libraries(paper_robust_gpu_tests PRIVATE winding_algorithms)
+    add_dependencies(paper_robust_gpu_tests winding_paper_robust_shader)
+    add_test(NAME paper_robust_gpu COMMAND paper_robust_gpu_tests "${WINDING_PAPER_ROBUST_SPV}" "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(paper_robust_gpu PROPERTIES LABELS gpu TIMEOUT 180)
+    add_test(NAME paper_robust_unwelded COMMAND winding_lab --paper-robust
+        --case "${PROJECT_SOURCE_DIR}/testcases/03-high-boundary/case.json" --compare-fp64 --validation)
+    add_test(NAME paper_robust_case COMMAND winding_lab --paper-robust
+        --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --compare-fp64 --validation)
+    set_tests_properties(paper_robust_unwelded paper_robust_case PROPERTIES LABELS gpu TIMEOUT 120)
     add_executable(paper_precision_gpu_tests paper_precision_gpu_tests.cpp)
     target_link_libraries(paper_precision_gpu_tests PRIVATE winding_algorithms)
     add_dependencies(paper_precision_gpu_tests winding_paper_base_shader)
@@ -55,6 +69,17 @@ if(WINDING_ENABLE_GPU_TESTS)
         foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES CMAKE_BUILD_TYPE)
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/${config}")
         endforeach()
+        add_test(NAME paper_robust_heatmap COMMAND winding_lab --heatmap --method paper_robust
+            --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --resolution 32 18
+            --compare-fp64 --hidden --frames 2 --validation
+            --capture "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/$<CONFIG>/robust-pair.ppm"
+            --output "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/$<CONFIG>/robust-pair.csv")
+        add_test(NAME paper_robust_slider COMMAND winding_lab --heatmap --method paper_robust --interactive --slider-test
+            --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --resolution 32 18
+            --hidden --frames 12 --resize-test --validation
+            --capture "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/$<CONFIG>/robust-slider.ppm"
+            --output "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/$<CONFIG>/robust-slider.csv")
+        set_tests_properties(paper_robust_heatmap paper_robust_slider PROPERTIES LABELS gpu TIMEOUT 120)
         add_test(NAME paper_base_heatmap COMMAND winding_lab --heatmap --method paper_base
             --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --resolution 32 18
             --compare-fp64 --hidden --frames 2 --validation

@@ -54,8 +54,9 @@ WindingRunResult run_winding(const VulkanContext& context, const TestCase& testc
     const auto checkpoint = [&] { if (options.keep_going && !options.keep_going()) throw BruteForceCancelled(); };
     checkpoint();
     const bool paper=options.method==WindingMethod::paper_base;
-    const char* label=paper ? "Paper-base" : "Brute-force";
-    if (paper && options.precision!=Precision::fp32) throw std::runtime_error("Paper-base uses FP32; use --compare-fp64 for its brute-force reference.");
+    const bool robust=options.method==WindingMethod::paper_robust;
+    const char* label=robust ? "Paper-robust" : paper ? "Paper-base" : "Brute-force";
+    if ((paper || robust) && options.precision!=Precision::fp32) throw std::runtime_error("Paper modes use FP32; use --compare-fp64 for their brute-force reference.");
     if ((options.precision == Precision::fp64 || options.compare_fp64) && !context.device_info().shader_float64) {
         throw std::runtime_error("FP64 was requested, but this device does not support shaderFloat64.");
     }
@@ -92,7 +93,35 @@ WindingRunResult run_winding(const VulkanContext& context, const TestCase& testc
     compute_options.precision = options.precision;
     compute_options.keep_going = options.keep_going;
     auto& primary = result.primary;
-    if (paper) {
+    if (robust) {
+        std::unique_ptr<PaperRobustEvaluator> temporary;
+        auto* evaluator=options.robust_evaluator;
+        if (!evaluator) { temporary=std::make_unique<PaperRobustEvaluator>(context,mesh,shader_directory/"paper_robust.comp.spv"); evaluator=temporary.get(); }
+        const auto& stats=evaluator->statistics();
+        output<<"Paper-robust: local auxiliary patches, common-cone cancellation, and direct GPU fallback.\n"
+              <<"Boundary: "<<stats.edge_records<<" records, |B| = "<<stats.oriented_edges
+              <<"; CPU topology: "<<stats.topology_ms<<" ms; metadata: "<<stats.topology_bytes<<" bytes\n"
+              <<"GPU BLAS/TLAS builds: "<<stats.scene.blas_ms<<" / "<<stats.scene.tlas_ms
+              <<" ms; metadata upload: "<<stats.upload_ms<<" ms; total setup wall: "<<stats.setup_ms<<" ms\n";
+        RobustOptions computation; computation.direction=testcase.ray_direction; computation.keep_going=options.keep_going;
+        if (testcase.retry) computation.barycentric_epsilon=static_cast<float>(testcase.retry->barycentric_epsilon);
+        auto calculated=evaluator->evaluate(queries,computation);
+        primary=std::move(calculated.field); result.robust_diagnostics=std::move(calculated.diagnostics);
+        std::size_t patched=0,fallback=0,invalid=0,cancelled_cones=0;
+        std::uint32_t largest_patch=0;
+        for (const auto& item : result.robust_diagnostics) {
+            if (item.flags&32U) ++patched;
+            if (item.flags&64U) ++fallback;
+            if (item.flags&256U) ++invalid;
+            if (item.flags&1024U) ++cancelled_cones;
+            largest_patch=std::max(largest_patch,item.patch_faces);
+        }
+        output<<"Local patches: "<<patched<<"; largest patch: "<<largest_patch<<" faces; common-cone cancellations: "<<cancelled_cones
+              <<"; direct fallbacks: "<<fallback<<"; invalid final values: "<<invalid<<"\n"
+              <<"GPU phases (including dispatch overhead): initial rays "<<calculated.ray_ms<<" ms, boundaries "<<calculated.boundary_ms
+              <<" ms, correction "<<calculated.correction_ms<<" ms, fallback passes "<<calculated.fallback_ms<<" ms\n"
+              <<"Warning bits are retained even when corrected. No ray retries are enabled.\n";
+    } else if (paper) {
         std::unique_ptr<PaperEvaluator> temporary;
         auto* evaluator=options.paper_evaluator;
         if (!evaluator) { temporary=std::make_unique<PaperEvaluator>(context,mesh,shader_directory/"paper_base.comp.spv"); evaluator=temporary.get(); }
@@ -113,12 +142,12 @@ WindingRunResult run_winding(const VulkanContext& context, const TestCase& testc
             if (item.flags & ~8U) ++invalid;
         }
         output<<"Paper-base diagnostic samples: "<<warnings<<" with near-edge ray warnings, "<<invalid<<" with invalid/truncated/surface flags.\n"
-              <<"The paper's local auxiliary-mesh correction is not implemented yet; warning values remain raw.\n";
+              <<"Local correction is disabled in paper_base; use paper_robust to apply it. Warning values remain raw.\n";
     } else {
         output<<"Batch limits: 256 queries x 1024 faces; each query still sums every face.\n";
         primary=brute_force(context,mesh,queries,shader(shader_directory,options.precision),compute_options);
     }
-    report(primary, options.precision, output,paper ? "paper_base (uncorrected)" : "brute force");
+    report(primary, options.precision, output,robust ? "paper_robust" : paper ? "paper_base (uncorrected)" : "brute force");
     bool samples_passed = true;
     std::vector<double> reference;
     if (!options.slice) {
@@ -139,7 +168,7 @@ WindingRunResult run_winding(const VulkanContext& context, const TestCase& testc
         }
         // Diagnostic only: slices can contain surface queries. Do not hide them
         // or turn this raw comparison into the final experiment's accuracy gate.
-        (void)compare(primary.values, fp64->values, testcase.classification_threshold, paper ? "Paper-base versus FP64 brute force" : "FP32 versus FP64", output);
+        (void)compare(primary.values, fp64->values, testcase.classification_threshold, robust ? "Paper-robust versus FP64 brute force" : paper ? "Paper-base versus FP64 brute force" : "FP32 versus FP64", output);
     }
     if (options.output) {
         write_winding_csv(*options.output, result);
@@ -155,9 +184,12 @@ void write_winding_csv(const std::filesystem::path& path, const WindingRunResult
     std::ofstream csv(path);
     if (!csv) throw std::runtime_error("Cannot create output CSV: " + path.string());
     const bool paper=!result.paper_diagnostics.empty();
+    const bool robust=!result.robust_diagnostics.empty();
     if (paper && result.paper_diagnostics.size()!=result.queries.size()) throw std::runtime_error("CSV paper diagnostic counts disagree.");
+    if ((paper && robust) || (robust && result.robust_diagnostics.size()!=result.queries.size())) throw std::runtime_error("CSV robust diagnostic counts disagree.");
     csv << std::setprecision(17) << "x,y,z,w" << (result.fp64 ? ",w_fp64" : "")
-        << (paper ? ",paper_flags,back_hits,front_hits,near_edge_hits\n" : "\n");
+        << (paper || robust ? ",paper_flags,back_hits,front_hits,near_edge_hits" : "")
+        << (robust ? ",patch_faces,retained_back_hits,retained_front_hits,fallback_faces,auxiliary_winding\n" : "\n");
     for (std::size_t i = 0; i < result.queries.size(); ++i) {
         const auto& q = result.queries[i];
         csv << q[0] << ',' << q[1] << ',' << q[2] << ',' << result.primary.values[i];
@@ -165,6 +197,11 @@ void write_winding_csv(const std::filesystem::path& path, const WindingRunResult
         if (paper) {
             const auto& d=result.paper_diagnostics[i];
             csv<<','<<d.flags<<','<<d.back_hits<<','<<d.front_hits<<','<<d.near_edge_hits;
+        }
+        if (robust) {
+            const auto& d=result.robust_diagnostics[i];
+            csv<<','<<d.flags<<','<<d.back_hits<<','<<d.front_hits<<','<<d.near_edge_hits
+               <<','<<d.patch_faces<<','<<d.retained_back_hits<<','<<d.retained_front_hits<<','<<d.fallback_faces<<','<<d.auxiliary_winding;
         }
         csv << '\n';
     }

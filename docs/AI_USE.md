@@ -17,6 +17,33 @@ the project. Team members must be able to explain the code they adopt.
 | 2026-12-07 | Codex | Implemented checkpoint 9: oriented boundary chains with multiplicity, retained scene geometry, persistent paper-base compute pipeline, signed crossings minus tiled FP32 cone solid angles, explicit invalid/warning flags, shared winding runner, CSV diagnostics, static/reference heatmaps, cached live slider, and documentation. Checked the paper's base formula and cap orientation; original robustness and retries remain pending. | Standard Debug/Release builds and all 23 enabled CTests passed after fixing fixture state reset and capture-directory setup. Independent CPU double atan2 oracles cover analytic and seeded random meshes; truncation/singularity, tiling/guards, cancellation/reuse, static/live integration, exported values and six rejected CLI combinations were verified. SPIR-V validated; successful GPU runs reported zero validation messages. Typical and octahedron saved samples passed, but the large unwelded case failed (one NaN, max finite error about 0.003735), and shrunken-soup slice MAE was about 1.478e-4 with no flags. These unresolved numerical limitations are documented in PAPER_BASE.md; no final accuracy/speedup claim is made and testcase inputs were unchanged. Captures inspected. Team source review pending. |
 | 2026-12-07 | Codex | Implemented checkpoint 10: diagnosed FP32 cancellation in the cone denominator and inconsistent reverse-edge rounding; derived and implemented an equivalent rationalized cross/tangent formula, FMA product residuals, and deterministic orientation arithmetic in the common cone shader. Added independent precision regressions, before/after documentation, and the discussed checkpoint roadmap. | Debug/Release builds and all 24 enabled CTests passed with zero validation messages. Thin/scaled/oblique/reversed cases and actual unwelded/open-soup queries match an independent CPU double surface atan2 oracle; the old shader fails the new regression. The 576-point shrunken-soup MAE improved from 1.478e-4 to 7.213e-8; maximum error from 0.003505 to 5.743e-7. All 239 finite unwelded samples now have max error 1.788e-7; one exact singular query still returns NaN and fails the saved-sample gate. Inputs, ray counts, FP64 references, and the 57,600-record workload were unchanged. SPIR-V validated and has no Float64 capability. Confirmed the paper uses double winding evaluation. Testcase files unchanged; original robustness/retries and final performance remain pending. Team source review pending. |
 
+Checkpoint 11 (2026-12-07, Codex): implemented the FP32 Vulkan local auxiliary
+correction in `src/algorithms/paper_robust/` and `shaders/paper_robust/`, indexed
+incidence metadata in `src/mesh/robust_topology.*`, bounded result/scratch
+buffers, direct GPU fallback, phase timings, CLI/CSV and persistent live/static
+ROBUST views. The mathematical method was checked against Sections 4/5 of the
+paper. Common cone chains are cancelled before evaluating singular angles.
+The Vulkan-specific guard segment handles detected proximity when t=0 is
+omitted; patch/candidate budgets and fallback are explicit port choices.
+The first compile's reserved GLSL `patch` field was renamed. A surface fixture
+exposed t=0 omission and motivated the guard; surface-distance filtering is
+still pending, and completely omitted hits are not universally certified.
+
+Verification: Debug/Release builds and all 30 enabled CTests passed with zero
+validation errors/warnings. New CPU incidence checks and independent test-only
+CPU double surface atan2 oracles cover open/closed vertex/edge correction,
+non-manifold/repeated orientation, common-chain cancellation, explicit overflow,
+direct fallback, detected invalid surface values, guards, partial batches and
+cancellation/reuse. All three primary saved sets passed. The original NaN now
+returns 1 using six faces without a full-mesh fallback; all 240 unwelded samples
+are finite, with raw MAE about 2.158e-8 and max error 1.788e-7. The aligned slice
+uses 148 local patches and all 576 analytic queries pass. Open slice references,
+paired/live CSVs, six rejected CLI combinations, captures and Vulkan 1.3 SPIR-V
+were verified; the shader has no Float64 capability. Effective inputs, initial
+ray counts and references remain unchanged for the unwelded set. Datasets were
+not modified. GPU port limits and reproducible commands are in PAPER_ROBUST.md;
+final accuracy/performance claims and team source review remain pending.
+
 Checkpoint 7 build correction: the first regular Debug build copied the new
 heatmap shader before the link failed on the running executable. Its old
 runtime shader was restored atomically from checkpoint 6's committed source

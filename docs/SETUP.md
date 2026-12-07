@@ -30,6 +30,9 @@ the uncorrected method's measured numerical limitations.
 Checkpoint 10 improves FP32 boundary-cone accuracy; see the
 [numerical-stability instructions](NUMERICAL_STABILITY.md) for regression and
 reproduction commands and the remaining exact singularity.
+Checkpoint 11 adds `--paper-robust` and `--heatmap --method paper_robust`, including
+live mode. See [paper-robust instructions](PAPER_ROBUST.md) for correction,
+fallback, CSV flags, and validation limits.
 
 ## Build and run on Windows
 

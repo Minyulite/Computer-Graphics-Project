@@ -10,6 +10,7 @@ HeatmapData display_data(const WindingRunResult& result, const std::array<double
     data.resolution = result.resolution; data.physical_extent = extent;
     data.comparison = result.fp64.has_value(); data.primary_fp64 = precision == Precision::fp64;
     data.paper_base=!result.paper_diagnostics.empty();
+    data.paper_robust=!result.robust_diagnostics.empty();
     data.values.reserve(result.primary.values.size() * (data.comparison ? 2 : 1));
     const auto append = [&](const auto& values) { for (double value : values) data.values.push_back(static_cast<float>(value)); };
     append(result.primary.values);
@@ -37,6 +38,7 @@ void run_winding_heatmap(ContextOptions options, ValidationMessages& messages,
     live.initial.resolution = calculation.resolution.value_or(testcase.slice.resolution);
     live.initial.physical_extent = testcase.slice.extent;
     live.initial.paper_base=calculation.method==WindingMethod::paper_base;
+    live.initial.paper_robust=calculation.method==WindingMethod::paper_robust;
     const auto count = std::uint64_t{live.initial.resolution[0]} * live.initial.resolution[1];
     // Preview allocations are explicit and bounded, independent of window size.
     if (!count || count > 2073600) throw std::runtime_error("Interactive preview supports at most 1920 x 1080 sample points.");
@@ -45,20 +47,28 @@ void run_winding_heatmap(ContextOptions options, ValidationMessages& messages,
     // Only the window's displayed field retains the GPU evaluator. A weak
     // cache here cannot accidentally keep it alive after the context closes.
     std::weak_ptr<PaperEvaluator> cached_paper;
+    std::weak_ptr<PaperRobustEvaluator> cached_robust;
     live.evaluate = [&](const VulkanContext& context, double offset, const std::function<bool()>& pump) {
         auto moved = testcase;
         moved.slice = translated_slice(testcase.slice, motion.normal, offset);
         auto computation = calculation;
         std::shared_ptr<PaperEvaluator> evaluator;
+        std::shared_ptr<PaperRobustEvaluator> robust_evaluator;
         computation.quiet = true; computation.output.reset(); computation.keep_going = pump;
         if (computation.method==WindingMethod::paper_base) {
             evaluator=cached_paper.lock();
             if (!evaluator) { evaluator=std::make_shared<PaperEvaluator>(context,mesh,shader_directory/"paper_base.comp.spv"); cached_paper=evaluator; }
             computation.paper_evaluator=evaluator.get();
         }
+        if (computation.method==WindingMethod::paper_robust) {
+            robust_evaluator=cached_robust.lock();
+            if (!robust_evaluator) { robust_evaluator=std::make_shared<PaperRobustEvaluator>(context,mesh,shader_directory/"paper_robust.comp.spv"); cached_robust=robust_evaluator; }
+            computation.robust_evaluator=robust_evaluator.get();
+        }
         candidate = run_winding(context, moved, mesh, {}, shader_directory, computation, std::cout);
         auto data=display_data(*candidate,testcase.slice.extent,Precision::fp32);
         data.resource_owner=std::move(evaluator);
+        if (robust_evaluator) data.resource_owner=std::move(robust_evaluator);
         return data;
     };
     live.on_display = [&](double offset) {

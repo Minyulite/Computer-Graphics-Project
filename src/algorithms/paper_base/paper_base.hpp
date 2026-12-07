@@ -28,7 +28,7 @@ struct PaperStatistics {
     std::size_t edge_records=0;
     double boundary_ms=0, edge_upload_ms=0, setup_ms=0;
 };
-// The base formulation only. No auxiliary-mesh correction or retries yet.
+// The base formulation only. This mode has no auxiliary correction or retries.
 // Cache this object across slice movement; the context must outlive it.
 class PaperEvaluator {
 public:

@@ -16,8 +16,8 @@ whole remaining project. Commit titles require the user's approval.
 | 8 | BLAS/TLAS builds and all-hit ray queries | Implemented |
 | 9 | Paper-base crossings minus boundary cones, static/live views, diagnostics | Implemented; original robustness absent |
 | 10 | Investigate and fix finite cone precision | Implemented; exact ray/vertex singularity remains |
-| 11 | Paper's original robustness correction and independent validation | Next algorithm checkpoint |
-| 12 | Bounded barycentric ray retries, recomputed cones, defined fallback | Proposed |
+| 11 | Paper's local correction port, common-cone cancellation, bounded GPU fallback and validation | Implemented; original unwelded singular query resolved |
+| 12 | Bounded barycentric ray retries, recomputed cones, defined fallback | Next algorithm checkpoint |
 | 13 | Distance-based surface exclusion, accuracy/classification metrics, correction/retry/fallback statistics | Proposed |
 | 14 | Final comparison viewer: 3D mesh, translucent slice plane, shared slider, paired method heatmaps and absolute-error display | Proposed visualization addition |
 | 15 | Optimize resource reuse/submissions, measure GPU/CPU/display costs and memory, assess full resolution | Proposed |
@@ -31,7 +31,8 @@ and zoom and use the same plane to drive both comparison heatmaps.
 
 Checkpoint 10 addresses numerical evaluation of the base formula. It does not
 implement the paper's local auxiliary-mesh correction or the proposed ray retry
-research variant. All final comparisons still require the original robust
-baseline, shared effective inputs, and separately measured numerical accuracy
-and performance. See [current state](PROGRESS.md),
-[numerical fix](NUMERICAL_STABILITY.md), and [project scope](PROJECT.md).
+research variant. Checkpoint 11 supplies the separate robustness baseline port;
+its FP32/Vulkan adaptations and remaining limits are explicit. Final comparisons
+still require shared effective inputs and separately measured accuracy and
+performance. See [current state](PROGRESS.md), [numerical fix](NUMERICAL_STABILITY.md),
+[robust port](PAPER_ROBUST.md), and [project scope](PROJECT.md).

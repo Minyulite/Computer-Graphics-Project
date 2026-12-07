@@ -12,7 +12,7 @@ robustness method. All three compared implementations will run on Vulkan.
 
 ## Current state
 
-Checkpoints 1 through 10 are implemented. `winding_lab` initializes Vulkan, checks all GPUs,
+Checkpoints 1 through 11 are implemented. `winding_lab` initializes Vulkan, checks all GPUs,
 selects a suitable device, creates a logical device and compute queue, reports
 capabilities, and shuts down. Debug builds enable Khronos validation and
 synchronization validation by default. With `--case`, it also loads and validates
@@ -32,12 +32,14 @@ FP32 recomputation, responsive input, and cancellation of outdated requests.
 all-hit hardware ray traversal in a compute shader. `--paper-base --case PATH`
 evaluates signed crossings minus the boundary-cone winding contribution.
 `--heatmap --method paper_base` displays that uncorrected method, including
-with the live slider. Checkpoint 10 improves FP32 cone precision on high-boundary
-inputs; exact ray/vertex singularities remain. It is not the final `paper_robust`
-baseline. Original robustness correction, retries, and full-resolution performance remain future
-work. See [checkpoint 9 and its measured limitations](docs/PAPER_BASE.md).
-See [checkpoint 10's numerical fix and remaining singularity](docs/NUMERICAL_STABILITY.md)
-for the before/after measurements.
+with the live slider. Checkpoint 10 improves FP32 cone precision. Checkpoint 11
+adds `--paper-robust` and `--heatmap --method paper_robust` for local auxiliary
+patch correction, cancellation of common singular cone chains, and bounded
+direct GPU fallback. The original unwelded NaN now returns 1 through a six-face
+patch. This is an FP32 Vulkan port with documented limits; retries, final
+distance-based evaluation, and full-resolution performance remain future work.
+See [paper-base](docs/PAPER_BASE.md), [numerical stability](docs/NUMERICAL_STABILITY.md),
+and [paper-robust instructions](docs/PAPER_ROBUST.md) for commands and evidence.
 The [checkpoint roadmap](docs/ROADMAP.md) records completed and proposed work,
 including the future 3D mesh-and-slice-plane view.
 
@@ -211,6 +213,8 @@ cmake --build --preset debug
 .\build\msvc\bin\Debug\winding_lab.exe --heatmap --interactive --case testcases/02-edge-vertex/case.json --resolution 64 36
 .\build\msvc\bin\Debug\winding_lab.exe --paper-base --case testcases/02-edge-vertex/case.json --compare-fp64
 .\build\msvc\bin\Debug\winding_lab.exe --heatmap --method paper_base --interactive --case testcases/02-edge-vertex/case.json --resolution 64 36
+.\build\msvc\bin\Debug\winding_lab.exe --paper-robust --case testcases/03-high-boundary/case.json --compare-fp64
+.\build\msvc\bin\Debug\winding_lab.exe --heatmap --method paper_robust --interactive --case testcases/02-edge-vertex/case.json --resolution 64 36
 ctest --preset debug
 ```
 
@@ -254,6 +258,8 @@ formula, paired reference heatmaps, live mode, diagnostic flags, and accuracy
 limitations. The standard `build/msvc` executable paths are unchanged.
 See [checkpoint 10 numerical stability](docs/NUMERICAL_STABILITY.md) for the FP32
 cone fix, its independent regression, and updated numerical results.
+See [checkpoint 11 paper robustness](docs/PAPER_ROBUST.md) for local corrections,
+singular-chain cancellation, bounded fallback, CSV flags, and the ROBUST viewer.
 
 ## Experiments
 

@@ -16,6 +16,7 @@ struct HeatmapData {
     bool comparison = false;
     bool primary_fp64 = false;
     bool paper_base = false;
+    bool paper_robust = false;
     // Released before the window's Vulkan context, after renderer teardown.
     std::shared_ptr<void> resource_owner;
     bool slider = false;
