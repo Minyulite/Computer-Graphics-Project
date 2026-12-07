@@ -57,6 +57,12 @@ int main() {
         auto missing_dependency = capable_gpu();
         missing_dependency.deferred_host_operations_extension = false;
         require(!winding::rejection_reasons(missing_dependency).empty(), "Acceleration-structure extension dependencies must be required.");
+        auto window_gpu = capable_gpu();
+        window_gpu.requires_presentation = true;
+        require(!winding::rejection_reasons(window_gpu).empty(), "Window mode must require presentation support.");
+        window_gpu.swapchain_extension = true;
+        window_gpu.presentation_queue = true;
+        require(winding::rejection_reasons(window_gpu).empty(), "A capable window device must be accepted.");
         std::cout << "Device selection checks passed.\n";
         return 0;
     } catch (const std::exception& error) {

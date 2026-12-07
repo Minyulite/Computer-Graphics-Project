@@ -24,6 +24,8 @@ std::vector<std::string> rejection_reasons(const DeviceInfo& device) {
     if (!device.ray_query) reasons.emplace_back("rayQuery feature is unavailable");
     if (!device.buffer_device_address) reasons.emplace_back("bufferDeviceAddress feature is unavailable");
     if (!device.synchronization2) reasons.emplace_back("synchronization2 feature is unavailable");
+    if (device.requires_presentation && !device.swapchain_extension) reasons.emplace_back("missing VK_KHR_swapchain");
+    if (device.requires_presentation && !device.presentation_queue) reasons.emplace_back("no graphics+compute queue can present to this window");
     if (!device.compute_queue) {
         reasons.emplace_back("no compute queue family");
     } else if (device.compute_queue->timestamp_bits == 0 || device.timestamp_period_ns <= 0.0F) {

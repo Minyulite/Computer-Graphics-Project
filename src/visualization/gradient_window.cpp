@@ -1,0 +1,455 @@
+#include "visualization/gradient_window.hpp"
+#include "vulkan/buffer.hpp"
+#include "vulkan/check.hpp"
+#include "vulkan/shader.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <memory>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <vulkan/vulkan_win32.h>
+
+namespace winding {
+namespace {
+constexpr auto window_class = L"WindingGradientWindow";
+
+class NativeWindow {
+public:
+    explicit NativeWindow(bool hidden) {
+        (void)SetProcessDPIAware();
+        instance = GetModuleHandleW(nullptr);
+        WNDCLASSW description{};
+        description.lpfnWndProc = procedure;
+        description.hInstance = instance;
+        description.lpszClassName = window_class;
+        description.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+        if (!RegisterClassW(&description)) throw std::runtime_error("Cannot register the gradient window class.");
+        RECT rectangle{0, 0, 960, 540};
+        AdjustWindowRect(&rectangle, WS_OVERLAPPEDWINDOW, FALSE);
+        handle = CreateWindowExW(0, window_class, L"Vulkan compute gradient - Escape to close", WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT, CW_USEDEFAULT, rectangle.right - rectangle.left, rectangle.bottom - rectangle.top,
+            nullptr, nullptr, instance, this);
+        if (!handle) { UnregisterClassW(window_class, instance); throw std::runtime_error("Cannot create the gradient window."); }
+        if (!hidden) ShowWindow(handle, SW_SHOW);
+    }
+    ~NativeWindow() { if (handle) DestroyWindow(handle); UnregisterClassW(window_class, instance); }
+    NativeWindow(const NativeWindow&) = delete;
+    NativeWindow& operator=(const NativeWindow&) = delete;
+    void poll() {
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            if (message.message == WM_QUIT) closed = true;
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    VkExtent2D extent() const {
+        if (IsIconic(handle)) return {};
+        RECT client{};
+        if (!GetClientRect(handle, &client)) throw std::runtime_error("Cannot query window dimensions.");
+        return {static_cast<std::uint32_t>(client.right), static_cast<std::uint32_t>(client.bottom)};
+    }
+    void resize(int width, int height) {
+        RECT rectangle{0, 0, width, height};
+        AdjustWindowRect(&rectangle, WS_OVERLAPPEDWINDOW, FALSE);
+        if (!SetWindowPos(handle, nullptr, 0, 0, rectangle.right - rectangle.left, rectangle.bottom - rectangle.top,
+                          SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)) throw std::runtime_error("Cannot resize test window.");
+    }
+    HWND handle = nullptr;
+    HINSTANCE instance = nullptr;
+    bool closed = false;
+    bool resized = true;
+private:
+    static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wparam, LPARAM lparam) {
+        auto* self = reinterpret_cast<NativeWindow*>(GetWindowLongPtrW(handle, GWLP_USERDATA));
+        if (message == WM_NCCREATE) {
+            self = static_cast<NativeWindow*>(reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams);
+            SetWindowLongPtrW(handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        }
+        if (self) {
+            if (message == WM_CLOSE || (message == WM_KEYDOWN && wparam == VK_ESCAPE)) { self->closed = true; return 0; }
+            if (message == WM_SIZE) self->resized = true;
+            if (message == WM_TIMER && wparam == 1) { KillTimer(handle, 1); ShowWindow(handle, SW_RESTORE); return 0; }
+        }
+        if (message == WM_ERASEBKGND) return 1;
+        if (message == WM_PAINT) { PAINTSTRUCT paint{}; BeginPaint(handle, &paint); EndPaint(handle, &paint); return 0; }
+        return DefWindowProcW(handle, message, wparam, lparam);
+    }
+};
+
+class GradientImage {
+public:
+    GradientImage(const VulkanContext& context, VkExtent2D extent) : device(context.device()) {
+        try {
+            VkImageCreateInfo create{};
+            create.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+            create.imageType = VK_IMAGE_TYPE_2D;
+            create.format = VK_FORMAT_R8G8B8A8_UNORM;
+            create.extent = {extent.width, extent.height, 1};
+            create.mipLevels = 1; create.arrayLayers = 1;
+            create.samples = VK_SAMPLE_COUNT_1_BIT;
+            create.tiling = VK_IMAGE_TILING_OPTIMAL;
+            create.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            create.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+            check_result(vkCreateImage(device, &create, nullptr, &image), "vkCreateImage");
+            VkMemoryRequirements requirements{};
+            vkGetImageMemoryRequirements(device, image, &requirements);
+            VkPhysicalDeviceMemoryProperties properties{};
+            vkGetPhysicalDeviceMemoryProperties(context.physical_device(), &properties);
+            std::optional<std::uint32_t> type;
+            for (std::uint32_t i = 0; i < properties.memoryTypeCount; ++i) {
+                if ((requirements.memoryTypeBits & (1U << i)) && (properties.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) {
+                    type = i; break;
+                }
+            }
+            if (!type) throw std::runtime_error("No device-local storage image memory.");
+            VkMemoryAllocateInfo allocation{};
+            allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+            allocation.allocationSize = requirements.size; allocation.memoryTypeIndex = *type;
+            check_result(vkAllocateMemory(device, &allocation, nullptr, &memory), "vkAllocateMemory(image)");
+            check_result(vkBindImageMemory(device, image, memory, 0), "vkBindImageMemory");
+            VkImageViewCreateInfo image_view{};
+            image_view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+            image_view.image = image; image_view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            image_view.format = create.format;
+            image_view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            check_result(vkCreateImageView(device, &image_view, nullptr, &view), "vkCreateImageView");
+        } catch (...) { cleanup(); throw; }
+    }
+    ~GradientImage() { cleanup(); }
+    GradientImage(const GradientImage&) = delete;
+    GradientImage& operator=(const GradientImage&) = delete;
+    VkImage image = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+private:
+    void cleanup() noexcept {
+        if (view) vkDestroyImageView(device, view, nullptr);
+        if (image) vkDestroyImage(device, image, nullptr);
+        if (memory) vkFreeMemory(device, memory, nullptr);
+    }
+    VkDevice device;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+};
+
+void image_barrier(VkCommandBuffer command, VkImage image, VkImageLayout old_layout, VkImageLayout new_layout,
+                    VkPipelineStageFlags2 source_stage, VkAccessFlags2 source_access,
+                    VkPipelineStageFlags2 destination_stage, VkAccessFlags2 destination_access) {
+    VkImageMemoryBarrier2 barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+    barrier.oldLayout = old_layout; barrier.newLayout = new_layout;
+    barrier.srcStageMask = source_stage; barrier.srcAccessMask = source_access;
+    barrier.dstStageMask = destination_stage; barrier.dstAccessMask = destination_access;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED; barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image; barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    VkDependencyInfo dependency{};
+    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dependency.imageMemoryBarrierCount = 1; dependency.pImageMemoryBarriers = &barrier;
+    vkCmdPipelineBarrier2(command, &dependency);
+}
+
+class GradientRenderer {
+public:
+    GradientRenderer(const VulkanContext& context, const std::filesystem::path& shader, bool verify)
+        : context(context), device(context.device()), verify(verify) {
+        try { initialize(shader); } catch (...) { cleanup(); throw; }
+    }
+    ~GradientRenderer() { cleanup(); }
+    GradientRenderer(const GradientRenderer&) = delete;
+    GradientRenderer& operator=(const GradientRenderer&) = delete;
+
+    void recreate(VkExtent2D requested) {
+        check_result(vkDeviceWaitIdle(device), "vkDeviceWaitIdle(resize)");
+        clear_swapchain();
+        VkSurfaceCapabilitiesKHR capabilities{};
+        check_result(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(context.physical_device(), context.surface(), &capabilities), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+        if (!(capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) throw std::runtime_error("Window swapchain cannot receive image transfers.");
+        extent = capabilities.currentExtent;
+        if (extent.width == std::numeric_limits<std::uint32_t>::max()) {
+            extent.width = std::clamp(requested.width, capabilities.minImageExtent.width, capabilities.maxImageExtent.width);
+            extent.height = std::clamp(requested.height, capabilities.minImageExtent.height, capabilities.maxImageExtent.height);
+        }
+        if (extent.width == 0 || extent.height == 0) return;
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(context.physical_device(), &properties);
+        if (properties.limits.maxComputeWorkGroupInvocations < 256 || properties.limits.maxComputeWorkGroupSize[0] < 16 ||
+            properties.limits.maxComputeWorkGroupSize[1] < 16 || (extent.width + 15) / 16 > properties.limits.maxComputeWorkGroupCount[0] ||
+            (extent.height + 15) / 16 > properties.limits.maxComputeWorkGroupCount[1]) throw std::runtime_error("Gradient dispatch exceeds device limits.");
+        std::uint32_t count = 0;
+        check_result(vkGetPhysicalDeviceSurfaceFormatsKHR(context.physical_device(), context.surface(), &count, nullptr), "surface formats");
+        std::vector<VkSurfaceFormatKHR> formats(count);
+        check_result(vkGetPhysicalDeviceSurfaceFormatsKHR(context.physical_device(), context.surface(), &count, formats.data()), "surface formats");
+        std::optional<VkSurfaceFormatKHR> chosen;
+        for (const auto& format : formats) {
+            if ((format.format == VK_FORMAT_B8G8R8A8_UNORM || format.format == VK_FORMAT_R8G8B8A8_UNORM || format.format == VK_FORMAT_UNDEFINED) &&
+                format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+                chosen = format; if (chosen->format == VK_FORMAT_UNDEFINED) chosen->format = VK_FORMAT_B8G8R8A8_UNORM;
+                break;
+            }
+        }
+        if (!chosen) throw std::runtime_error("Gradient requires an RGBA8/BGRA8 UNORM surface format.");
+        VkFormatProperties source{}, destination{};
+        vkGetPhysicalDeviceFormatProperties(context.physical_device(), VK_FORMAT_R8G8B8A8_UNORM, &source);
+        vkGetPhysicalDeviceFormatProperties(context.physical_device(), chosen->format, &destination);
+        if (!(source.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) ||
+            !(source.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) ||
+            !(destination.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) throw std::runtime_error("Required image storage/blit formats are unsupported.");
+        auto image_count = capabilities.minImageCount + 1;
+        if (capabilities.maxImageCount && image_count > capabilities.maxImageCount) image_count = capabilities.maxImageCount;
+        VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+        for (const auto candidate : {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+                                     VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR}) {
+            if (capabilities.supportedCompositeAlpha & candidate) { alpha = candidate; break; }
+        }
+        VkSwapchainCreateInfoKHR create{};
+        create.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+        create.surface = context.surface(); create.minImageCount = image_count;
+        create.imageFormat = chosen->format; create.imageColorSpace = chosen->colorSpace;
+        create.imageExtent = extent; create.imageArrayLayers = 1; create.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        create.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE; create.preTransform = capabilities.currentTransform;
+        create.compositeAlpha = alpha; create.presentMode = VK_PRESENT_MODE_FIFO_KHR; create.clipped = VK_TRUE;
+        check_result(vkCreateSwapchainKHR(device, &create, nullptr, &swapchain), "vkCreateSwapchainKHR");
+        check_result(vkGetSwapchainImagesKHR(device, swapchain, &count, nullptr), "vkGetSwapchainImagesKHR");
+        images.resize(count);
+        check_result(vkGetSwapchainImagesKHR(device, swapchain, &count, images.data()), "vkGetSwapchainImagesKHR");
+        VkSemaphoreCreateInfo semaphore{}; semaphore.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        finished.resize(count, VK_NULL_HANDLE);
+        for (auto& value : finished) check_result(vkCreateSemaphore(device, &semaphore, nullptr, &value), "vkCreateSemaphore(present)");
+        gradient = std::make_unique<GradientImage>(context, extent);
+        if (verify) readback = std::make_unique<Buffer>(context, VkDeviceSize{extent.width} * extent.height * 4,
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+        const VkDescriptorImageInfo image_info{VK_NULL_HANDLE, gradient->view, VK_IMAGE_LAYOUT_GENERAL};
+        VkWriteDescriptorSet write{};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; write.dstSet = descriptor;
+        write.descriptorCount = 1; write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; write.pImageInfo = &image_info;
+        vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+        initialized = false;
+        ++recreations;
+        std::cout << "Gradient surface: " << extent.width << " x " << extent.height << ", " << images.size() << " swapchain images\n";
+    }
+
+    bool draw() {
+        if (!swapchain) return false;
+        check_result(vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences(frame)");
+        std::uint32_t index = 0;
+        const auto acquired = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, available, VK_NULL_HANDLE, &index);
+        if (acquired == VK_ERROR_OUT_OF_DATE_KHR) return false;
+        if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) check_result(acquired, "vkAcquireNextImageKHR");
+        check_result(vkResetCommandPool(device, command_pool, 0), "vkResetCommandPool");
+        VkCommandBufferBeginInfo begin{}; begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        check_result(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(frame)");
+        image_barrier(command, gradient->image, initialized ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+            VK_IMAGE_LAYOUT_GENERAL, initialized ? VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT : VK_PIPELINE_STAGE_2_NONE,
+            initialized ? VK_ACCESS_2_TRANSFER_READ_BIT : VK_ACCESS_2_NONE,
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT);
+        vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout, 0, 1, &descriptor, 0, nullptr);
+        vkCmdDispatch(command, (extent.width + 15) / 16, (extent.height + 15) / 16, 1);
+        image_barrier(command, gradient->image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+        if (verify) {
+            VkBufferImageCopy copy{}; copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            copy.imageExtent = {extent.width, extent.height, 1};
+            vkCmdCopyImageToBuffer(command, gradient->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback->handle(), 1, &copy);
+            VkMemoryBarrier2 barrier{}; barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+            barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT; barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            barrier.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT; barrier.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+            VkDependencyInfo dependency{}; dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+            dependency.memoryBarrierCount = 1; dependency.pMemoryBarriers = &barrier;
+            vkCmdPipelineBarrier2(command, &dependency);
+        }
+        image_barrier(command, images[index], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            // Match the acquire semaphore wait stage: discarding old contents
+            // does not permit transitioning an image still owned by presentation.
+            VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_NONE,
+            VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        VkImageBlit blit{};
+        blit.srcSubresource = blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        blit.srcOffsets[1] = blit.dstOffsets[1] = {static_cast<std::int32_t>(extent.width), static_cast<std::int32_t>(extent.height), 1};
+        vkCmdBlitImage(command, gradient->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, images[index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            1, &blit, VK_FILTER_NEAREST);
+        image_barrier(command, images[index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+            VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
+        check_result(vkEndCommandBuffer(command), "vkEndCommandBuffer(frame)");
+        VkSemaphoreSubmitInfo wait{}; wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+        wait.semaphore = available; wait.stageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        VkSemaphoreSubmitInfo signal{}; signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+        signal.semaphore = finished[index]; signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        VkCommandBufferSubmitInfo commands{}; commands.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO; commands.commandBuffer = command;
+        VkSubmitInfo2 submit{}; submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+        submit.waitSemaphoreInfoCount = 1; submit.pWaitSemaphoreInfos = &wait;
+        submit.commandBufferInfoCount = 1; submit.pCommandBufferInfos = &commands;
+        submit.signalSemaphoreInfoCount = 1; submit.pSignalSemaphoreInfos = &signal;
+        check_result(vkResetFences(device, 1, &fence), "vkResetFences");
+        check_result(vkQueueSubmit2(context.compute_queue(), 1, &submit, fence), "vkQueueSubmit2(frame)");
+        ++submitted_frames;
+        initialized = true;
+        VkPresentInfoKHR present{}; present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+        present.waitSemaphoreCount = 1; present.pWaitSemaphores = &finished[index];
+        present.swapchainCount = 1; present.pSwapchains = &swapchain; present.pImageIndices = &index;
+        const auto result = vkQueuePresentKHR(context.compute_queue(), &present);
+        if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR && result != VK_ERROR_OUT_OF_DATE_KHR) check_result(result, "vkQueuePresentKHR");
+        if (verify) verify_pixels();
+        return result == VK_SUCCESS && acquired == VK_SUCCESS;
+    }
+
+    void capture(const std::filesystem::path& path) const {
+        if (last_pixels.empty()) throw std::runtime_error("No gradient frame is available to capture.");
+        if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
+        std::ofstream output(path, std::ios::binary);
+        output << "P6\n" << last_extent.width << ' ' << last_extent.height << "\n255\n";
+        for (std::size_t i = 0; i < last_pixels.size(); i += 4) output.write(reinterpret_cast<const char*>(last_pixels.data() + i), 3);
+        if (!output) throw std::runtime_error("Cannot write gradient PPM capture: " + path.string());
+    }
+    std::uint32_t recreations = 0;
+    std::uint32_t verified_frames = 0;
+    std::uint32_t submitted_frames = 0;
+private:
+    void initialize(const std::filesystem::path& path) {
+        const auto words = read_spirv(path);
+        VkShaderModuleCreateInfo module{}; module.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        module.codeSize = words.size() * 4; module.pCode = words.data();
+        check_result(vkCreateShaderModule(device, &module, nullptr, &shader), "vkCreateShaderModule(gradient)");
+        const VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+        VkDescriptorSetLayoutCreateInfo layout{}; layout.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        layout.bindingCount = 1; layout.pBindings = &binding;
+        check_result(vkCreateDescriptorSetLayout(device, &layout, nullptr, &descriptor_layout), "vkCreateDescriptorSetLayout(gradient)");
+        const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1};
+        VkDescriptorPoolCreateInfo pool{}; pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        pool.maxSets = 1; pool.poolSizeCount = 1; pool.pPoolSizes = &size;
+        check_result(vkCreateDescriptorPool(device, &pool, nullptr, &descriptor_pool), "vkCreateDescriptorPool(gradient)");
+        VkDescriptorSetAllocateInfo set{}; set.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        set.descriptorPool = descriptor_pool; set.descriptorSetCount = 1; set.pSetLayouts = &descriptor_layout;
+        check_result(vkAllocateDescriptorSets(device, &set, &descriptor), "vkAllocateDescriptorSets(gradient)");
+        VkPipelineLayoutCreateInfo pipeline_info{}; pipeline_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        pipeline_info.setLayoutCount = 1; pipeline_info.pSetLayouts = &descriptor_layout;
+        check_result(vkCreatePipelineLayout(device, &pipeline_info, nullptr, &pipeline_layout), "vkCreatePipelineLayout(gradient)");
+        VkComputePipelineCreateInfo pipeline_create{}; pipeline_create.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        pipeline_create.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        pipeline_create.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT; pipeline_create.stage.module = shader; pipeline_create.stage.pName = "main";
+        pipeline_create.layout = pipeline_layout;
+        check_result(vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeline_create, nullptr, &pipeline), "vkCreateComputePipelines(gradient)");
+        VkCommandPoolCreateInfo commands{}; commands.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+        commands.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; commands.queueFamilyIndex = context.device_info().compute_queue->family;
+        check_result(vkCreateCommandPool(device, &commands, nullptr, &command_pool), "vkCreateCommandPool(window)");
+        VkCommandBufferAllocateInfo allocate{}; allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        allocate.commandPool = command_pool; allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; allocate.commandBufferCount = 1;
+        check_result(vkAllocateCommandBuffers(device, &allocate, &command), "vkAllocateCommandBuffers(window)");
+        VkFenceCreateInfo frame_fence{}; frame_fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO; frame_fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+        check_result(vkCreateFence(device, &frame_fence, nullptr, &fence), "vkCreateFence(window)");
+        VkSemaphoreCreateInfo semaphore{}; semaphore.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        check_result(vkCreateSemaphore(device, &semaphore, nullptr, &available), "vkCreateSemaphore(acquire)");
+    }
+    void verify_pixels() {
+        check_result(vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences(readback)");
+        last_pixels.resize(static_cast<std::size_t>(extent.width) * extent.height * 4);
+        std::memcpy(last_pixels.data(), readback->map_for_read(), last_pixels.size());
+        for (std::uint32_t y = 0; y < extent.height; ++y) for (std::uint32_t x = 0; x < extent.width; ++x) {
+            const auto i = (std::size_t{y} * extent.width + x) * 4;
+            const auto r = static_cast<int>(std::lround(255.0 * x / std::max(1U, extent.width - 1)));
+            const auto g = static_cast<int>(std::lround(255.0 * y / std::max(1U, extent.height - 1)));
+            if (std::abs(int(last_pixels[i]) - r) > 1 || std::abs(int(last_pixels[i + 1]) - g) > 1 ||
+                std::abs(int(last_pixels[i + 2]) - 64) > 1 || last_pixels[i + 3] != 255) throw std::runtime_error("Gradient pixel verification failed.");
+        }
+        last_extent = extent; ++verified_frames;
+    }
+    void clear_swapchain() noexcept {
+        readback.reset(); gradient.reset();
+        for (const auto semaphore : finished) if (semaphore) vkDestroySemaphore(device, semaphore, nullptr);
+        finished.clear(); images.clear();
+        if (swapchain) { vkDestroySwapchainKHR(device, swapchain, nullptr); swapchain = VK_NULL_HANDLE; }
+    }
+    void cleanup() noexcept {
+        (void)vkDeviceWaitIdle(device);
+        clear_swapchain();
+        if (available) vkDestroySemaphore(device, available, nullptr);
+        if (fence) vkDestroyFence(device, fence, nullptr);
+        if (command_pool) vkDestroyCommandPool(device, command_pool, nullptr);
+        if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
+        if (pipeline_layout) vkDestroyPipelineLayout(device, pipeline_layout, nullptr);
+        if (descriptor_pool) vkDestroyDescriptorPool(device, descriptor_pool, nullptr);
+        if (descriptor_layout) vkDestroyDescriptorSetLayout(device, descriptor_layout, nullptr);
+        if (shader) vkDestroyShaderModule(device, shader, nullptr);
+    }
+    const VulkanContext& context;
+    VkDevice device;
+    bool verify;
+    VkExtent2D extent{}, last_extent{};
+    VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+    std::vector<VkImage> images;
+    std::vector<VkSemaphore> finished;
+    std::unique_ptr<GradientImage> gradient;
+    std::unique_ptr<Buffer> readback;
+    std::vector<std::uint8_t> last_pixels;
+    bool initialized = false;
+    VkShaderModule shader = VK_NULL_HANDLE;
+    VkDescriptorSetLayout descriptor_layout = VK_NULL_HANDLE;
+    VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
+    VkDescriptorSet descriptor = VK_NULL_HANDLE;
+    VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkCommandPool command_pool = VK_NULL_HANDLE;
+    VkCommandBuffer command = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    VkSemaphore available = VK_NULL_HANDLE;
+};
+} // namespace
+
+void run_gradient_window(ContextOptions options, ValidationMessages& messages,
+                         const std::filesystem::path& shader_path, const GradientOptions& settings) {
+    NativeWindow window(settings.hidden);
+    options.instance_extensions = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+    options.create_surface = [&window](VkInstance instance) {
+        VkWin32SurfaceCreateInfoKHR create{}; create.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
+        create.hinstance = window.instance; create.hwnd = window.handle;
+        VkSurfaceKHR surface = VK_NULL_HANDLE;
+        const auto make_surface = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(vkGetInstanceProcAddr(instance, "vkCreateWin32SurfaceKHR"));
+        if (!make_surface) throw std::runtime_error("vkCreateWin32SurfaceKHR is unavailable.");
+        check_result(make_surface(instance, &create, nullptr, &surface), "vkCreateWin32SurfaceKHR");
+        return surface;
+    };
+    VulkanContext context(options, messages);
+    context.print_report(std::cout);
+    GradientRenderer renderer(context, shader_path, settings.verify || settings.capture.has_value());
+    std::uint32_t frames = 0;
+    while (!window.closed && (!settings.frames || frames < settings.frames)) {
+        window.poll();
+        if (window.closed) break;
+        const auto size = window.extent();
+        if (size.width == 0 || size.height == 0) { WaitMessage(); continue; }
+        if (window.resized) { renderer.recreate(size); window.resized = false; }
+        if (!renderer.draw()) window.resized = true;
+        if (frames == renderer.submitted_frames) continue;
+        frames = renderer.submitted_frames;
+        if (settings.resize_test && frames == 2) window.resize(713, 397);
+        if (settings.resize_test && frames == 5) window.resize(1120, 630);
+        if (settings.resize_test && !settings.hidden && frames == 7) {
+            ShowWindow(window.handle, SW_MINIMIZE);
+            if (!SetTimer(window.handle, 1, 100, nullptr)) throw std::runtime_error("Cannot schedule window restore.");
+        }
+    }
+    if (settings.resize_test && renderer.recreations < 3) throw std::runtime_error("Resize exercise did not recreate all expected swapchains.");
+    if ((settings.verify || settings.capture) && renderer.verified_frames == 0) throw std::runtime_error("No GPU gradient images were verified.");
+    if (settings.capture) { renderer.capture(*settings.capture); std::cout << "Gradient PPM capture: " << settings.capture->string() << '\n'; }
+    std::cout << "Gradient window finished: " << frames << " frames, " << renderer.recreations
+              << " swapchain creations, " << renderer.verified_frames << " GPU images verified.\n";
+}
+} // namespace winding
+
+#else
+namespace winding {
+void run_gradient_window(ContextOptions, ValidationMessages&, const std::filesystem::path&, const GradientOptions&) {
+    throw std::runtime_error("The gradient window currently supports Windows. Headless modes remain available.");
+}
+} // namespace winding
+#endif

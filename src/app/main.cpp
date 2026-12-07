@@ -1,5 +1,13 @@
 #include "vulkan/context.hpp"
+#include "vulkan/compute_check.hpp"
 #include "app/testcase.hpp"
+#include "visualization/gradient_window.hpp"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 #include <charconv>
 #include <cstdlib>
@@ -8,18 +16,48 @@
 #include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 namespace {
 void print_help() {
-    std::cout << "Usage: winding_lab [--info] [--case PATH] [--device INDEX] [--validation | --no-validation]\n"
-                 "\nInitializes Vulkan, reports GPU capabilities, and exits. No shaders run yet.\n"
+    std::cout << "Usage: winding_lab [--info] [--case PATH] [--compute-check [--elements N]]\n"
+                 "                   [--device INDEX] [--validation | --no-validation]\n"
+                 "       winding_lab --gradient [--frames N] [--verify-gradient] [--capture image.ppm]\n"
+                 "\nReports Vulkan capabilities; optionally inspects a case or verifies a compute dispatch.\n"
                  "  --info           Print the capability report (the default action).\n"
                  "  --case PATH      Load a ready JSON testcase, its OBJ mesh, and optional CSV samples.\n"
+                 "  --compute-check  Run the first compute shader and verify GPU buffer readback.\n"
+                 "  --elements N     Positive value count for --compute-check (default: 1025).\n"
+                 "  --gradient       Display a compute-generated gradient (Windows).\n"
+                 "  --frames N       Close the gradient window after N frames.\n"
+                 "  --hidden         Hide the gradient test window; requires --frames.\n"
+                 "  --resize-test    Exercise gradient resizing; requires at least 8 frames.\n"
+                 "  --verify-gradient  Read back and validate every gradient image.\n"
+                 "  --capture PATH   Save the last GPU gradient as a PPM image (also verifies it).\n"
                  "  --device INDEX   Use this enumerated GPU, provided it meets the requirements.\n"
                  "  --validation     Require Khronos and synchronization validation.\n"
                  "  --no-validation  Disable validation explicitly.\n"
                  "  --help           Show this message.\n"
                  "\nValidation defaults to enabled in Debug and disabled in Release.\n";
+}
+
+std::filesystem::path executable_directory(const char* argument_zero) {
+#ifdef _WIN32
+    (void)argument_zero;
+    std::vector<wchar_t> name(512);
+    for (;;) {
+        const auto length = GetModuleFileNameW(nullptr, name.data(), static_cast<DWORD>(name.size()));
+        if (length == 0) throw std::runtime_error("Cannot locate the running executable.");
+        if (length < name.size()) return std::filesystem::path(std::wstring(name.data(), length)).parent_path();
+        if (name.size() >= 32768) throw std::runtime_error("Executable path exceeds the supported Windows path length.");
+        name.resize(name.size() * 2);
+    }
+#else
+    std::error_code error;
+    const auto executable = std::filesystem::read_symlink("/proc/self/exe", error);
+    if (!error) return executable.parent_path();
+    return std::filesystem::absolute(argument_zero).parent_path();
+#endif
 }
 } // namespace
 
@@ -28,6 +66,10 @@ int main(int argc, char** argv) {
     try {
         winding::ContextOptions options;
         std::optional<std::filesystem::path> case_path;
+        bool compute_check = false;
+        std::optional<std::uint32_t> elements;
+        bool gradient = false;
+        winding::GradientOptions gradient_options;
 #ifdef NDEBUG
         options.validation = false;
 #endif
@@ -35,6 +77,37 @@ int main(int argc, char** argv) {
             const std::string_view argument(argv[i]);
             if (argument == "--help" || argument == "-h") { print_help(); return EXIT_SUCCESS; }
             if (argument == "--info") continue;
+            if (argument == "--compute-check") { compute_check = true; continue; }
+            if (argument == "--gradient") { gradient = true; continue; }
+            if (argument == "--hidden") { gradient_options.hidden = true; continue; }
+            if (argument == "--resize-test") { gradient_options.resize_test = true; continue; }
+            if (argument == "--verify-gradient") { gradient_options.verify = true; continue; }
+            if (argument == "--frames") {
+                if (++i == argc) throw std::runtime_error("--frames requires a positive 32-bit integer.");
+                const std::string_view value(argv[i]);
+                const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), gradient_options.frames);
+                if (error != std::errc{} || end != value.data() + value.size() || gradient_options.frames == 0) {
+                    throw std::runtime_error("--frames requires a positive 32-bit integer.");
+                }
+                continue;
+            }
+            if (argument == "--capture") {
+                if (++i == argc || std::string_view(argv[i]).starts_with("--")) throw std::runtime_error("--capture requires an image path.");
+                gradient_options.capture = argv[i];
+                continue;
+            }
+            if (argument == "--elements") {
+                if (++i == argc) throw std::runtime_error("--elements requires a positive 32-bit integer.");
+                if (elements) throw std::runtime_error("Specify --elements only once.");
+                const std::string_view value(argv[i]);
+                std::uint32_t count = 0;
+                const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), count);
+                if (error != std::errc{} || end != value.data() + value.size() || count == 0) {
+                    throw std::runtime_error("--elements requires a positive 32-bit integer.");
+                }
+                elements = count;
+                continue;
+            }
             if (argument == "--validation") { options.validation = true; continue; }
             if (argument == "--no-validation") { options.validation = false; continue; }
             if (argument == "--case") {
@@ -56,6 +129,13 @@ int main(int argc, char** argv) {
             }
             throw std::runtime_error("Unknown argument: " + std::string(argument) + ". Use --help for usage.");
         }
+        if (elements && !compute_check) throw std::runtime_error("--elements requires --compute-check.");
+        if (gradient && compute_check) throw std::runtime_error("Choose either --gradient or --compute-check.");
+        if (!gradient && (gradient_options.frames || gradient_options.hidden || gradient_options.resize_test || gradient_options.verify || gradient_options.capture)) {
+            throw std::runtime_error("Window options require --gradient.");
+        }
+        if (gradient_options.hidden && !gradient_options.frames) throw std::runtime_error("--hidden requires --frames so the test terminates.");
+        if (gradient_options.resize_test && gradient_options.frames < 8) throw std::runtime_error("--resize-test requires --frames of at least 8.");
         // Validate input before Vulkan startup so bad files fail without acquiring a device.
         if (case_path) {
             const auto testcase = winding::load_case(*case_path);
@@ -65,9 +145,15 @@ int main(int argc, char** argv) {
             if (testcase.expected_samples_path) expected_count = winding::load_expected_samples(*testcase.expected_samples_path).size();
             winding::print_case_report(std::cout, testcase, mesh, stats, expected_count);
         }
-        {
+        if (gradient) {
+            winding::run_gradient_window(options, messages, executable_directory(argv[0]) / "shaders/gradient.comp.spv", gradient_options);
+        } else {
             winding::VulkanContext context(options, messages);
             context.print_report(std::cout);
+            if (compute_check) {
+                const auto shader = executable_directory(argv[0]) / "shaders/compute_check.comp.spv";
+                winding::run_compute_check(context, shader, elements.value_or(1025), std::cout);
+            }
         } // Destroy Vulkan objects before checking cleanup diagnostics.
         std::cout << "\nShutdown complete. Validation errors: " << messages.errors.load()
                   << ", warnings: " << messages.warnings.load() << '\n';

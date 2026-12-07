@@ -34,6 +34,9 @@ struct DeviceInfo {
     bool buffer_device_address = false;
     bool synchronization2 = false;
     bool shader_float64 = false;
+    bool requires_presentation = false;
+    bool swapchain_extension = false;
+    bool presentation_queue = false;
 };
 
 std::vector<std::string> rejection_reasons(const DeviceInfo& device);

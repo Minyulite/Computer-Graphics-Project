@@ -5,10 +5,17 @@
 `winding_lab` is a command-line C++20 program. It creates a Vulkan instance,
 enumerates physical GPUs, checks project requirements, selects a suitable GPU,
 creates a logical device and compute queue, prints a report, and destroys those
-objects in reverse order. It submits no GPU work and opens no window yet.
+objects in reverse order. The default command submits no GPU work and opens no
+window.
 
 Checkpoint 2 adds `--case PATH` for testcase inspection before Vulkan startup;
 see [input-loading instructions](INPUTS.md).
+Checkpoint 3 adds `--compute-check` for a real GPU dispatch and buffer readback;
+see [compute instructions](COMPUTE.md). The default startup-only command still
+submits no compute work.
+Checkpoint 4 adds the optional Windows `--gradient` window; see
+[window instructions](GRADIENT.md). Startup-only and input-inspection modes
+remain available without a window.
 
 ## Build and run on Windows
 
@@ -50,6 +57,9 @@ or compiler. Other platforms have not been verified in this checkpoint.
 | --- | --- |
 | No options, or `--info` | Initialize Vulkan and print the capability report |
 | `--case PATH` | Load and inspect a ready JSON testcase, its OBJ mesh, and optional CSV samples, then initialize Vulkan |
+| `--compute-check` | Verify a simple integer compute shader and guard region through GPU readback |
+| `--elements N` | Set the compute-check element count; requires `--compute-check` |
+| `--gradient` | Open the Windows compute-gradient viewer; Escape or close exits |
 | `--device INDEX` | Request a GPU by the index in the report; requirements still apply |
 | `--validation` | Require Khronos validation and synchronization validation |
 | `--no-validation` | Disable validation explicitly |
@@ -110,7 +120,9 @@ Verify Debug startup with validation, Release startup, device-selection tests,
 and rejection of unsupported or invalid device overrides. Actual numerical
 algorithms, timestamps around GPU work, barriers for resources, shaders, and
 heatmaps belong to later checkpoints. Testcase loading is covered by
-[checkpoint 2](INPUTS.md); the next checkpoint is a minimal GPU compute dispatch.
+[checkpoint 2](INPUTS.md), and the first compute dispatch is covered by
+[checkpoint 3](COMPUTE.md). Window presentation is covered by
+[checkpoint 4](GRADIENT.md).
 
 Implementation references:
 

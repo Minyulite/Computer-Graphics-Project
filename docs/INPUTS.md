@@ -100,5 +100,5 @@ This checkpoint does not calculate winding numbers, apply near-surface error
 exclusions, draw heatmaps, or submit compute work. The reference CSV files have
 been parsed, not newly established as ground truth. The concerns in
 [testcase review notes](../testcases/REVIEW_NOTES.md) remain pending before final
-evaluation. The next checkpoint will run a simple compute shader and verify
+evaluation. [Checkpoint 3](COMPUTE.md) runs a simple compute shader and verifies
 GPU buffer readback before adding winding-number math.

@@ -58,7 +58,11 @@ const char* yes_no(bool value) { return value ? "yes" : "no"; }
 
 VulkanContext::VulkanContext(const ContextOptions& options, ValidationMessages& messages) : messages_(messages) {
     try {
-        create_instance(options.validation);
+        create_instance(options.validation, options.instance_extensions);
+        if (options.create_surface) {
+            surface_ = options.create_surface(instance_);
+            if (!surface_) throw std::runtime_error("Window surface creation returned a null surface.");
+        }
         inspect_devices();
         selected_ = select_device(devices_, options.device_index);
         create_device();
@@ -70,11 +74,18 @@ VulkanContext::VulkanContext(const ContextOptions& options, ValidationMessages& 
 
 VulkanContext::~VulkanContext() { cleanup(); }
 
-void VulkanContext::create_instance(bool validation) {
+void VulkanContext::create_instance(bool validation, const std::vector<const char*>& requested_extensions) {
     check(vkEnumerateInstanceVersion(&loader_version_), "vkEnumerateInstanceVersion");
     if (loader_version_ < VK_API_VERSION_1_3) throw std::runtime_error("The Vulkan loader must support Vulkan 1.3 or newer.");
 
     std::vector<const char*> extensions;
+    const auto global_extensions = instance_extensions();
+    for (const auto* extension : requested_extensions) {
+        if (!global_extensions.contains(extension)) throw std::runtime_error(std::string("Missing instance extension: ") + extension);
+        if (std::none_of(extensions.begin(), extensions.end(), [extension](const char* name) { return std::string(name) == extension; })) {
+            extensions.push_back(extension);
+        }
+    }
     const auto layers = enumerate<VkLayerProperties>(
         [](auto* count, auto* values) { return vkEnumerateInstanceLayerProperties(count, values); },
         "vkEnumerateInstanceLayerProperties");
@@ -144,6 +155,7 @@ void VulkanContext::inspect_devices() {
         info.api_version = properties.apiVersion;
         info.type = properties.deviceType;
         info.timestamp_period_ns = properties.limits.timestampPeriod;
+        info.requires_presentation = surface_ != VK_NULL_HANDLE;
         VkPhysicalDeviceFeatures core{};
         vkGetPhysicalDeviceFeatures(physical, &core);
         info.shader_float64 = core.shaderFloat64 == VK_TRUE;
@@ -161,6 +173,12 @@ void VulkanContext::inspect_devices() {
         // Prefer a graphics+compute family for the later window, while allowing compute-only devices.
         for (std::uint32_t i = 0; i < queue_count; ++i) {
             if (queues[i].queueCount == 0 || !(queues[i].queueFlags & VK_QUEUE_COMPUTE_BIT)) continue;
+            if (surface_) {
+                VkBool32 present = VK_FALSE;
+                check(vkGetPhysicalDeviceSurfaceSupportKHR(physical, i, surface_, &present), "vkGetPhysicalDeviceSurfaceSupportKHR");
+                if (!present || !(queues[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) continue;
+                info.presentation_queue = true;
+            }
             if (!info.compute_queue ||
                 (info.compute_queue->timestamp_bits == 0 && queues[i].timestampValidBits > 0) ||
                 (queues[i].timestampValidBits > 0 && (queues[i].queueFlags & VK_QUEUE_GRAPHICS_BIT))) {
@@ -176,6 +194,7 @@ void VulkanContext::inspect_devices() {
         info.acceleration_structure_extension = names.contains(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
         info.ray_query_extension = names.contains(VK_KHR_RAY_QUERY_EXTENSION_NAME);
         info.deferred_host_operations_extension = names.contains(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+        info.swapchain_extension = names.contains(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
 
         // Only query newer core feature structures on devices advertising that version.
         if (info.api_version >= VK_API_VERSION_1_2) {
@@ -243,15 +262,16 @@ void VulkanContext::create_device() {
     VkPhysicalDeviceFeatures core{};
     core.shaderFloat64 = chosen.shader_float64 ? VK_TRUE : VK_FALSE;
 
-    const char* extensions[] = {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+    std::vector<const char*> extensions{VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
         VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
+    if (surface_) extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
     VkDeviceCreateInfo create{};
     create.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     create.pNext = &features12;
     create.queueCreateInfoCount = 1;
     create.pQueueCreateInfos = &queue;
-    create.enabledExtensionCount = 3;
-    create.ppEnabledExtensionNames = extensions;
+    create.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
+    create.ppEnabledExtensionNames = extensions.data();
     create.pEnabledFeatures = &core;
     check(vkCreateDevice(physical_devices_[selected_], &create, nullptr, &device_), "vkCreateDevice");
     vkGetDeviceQueue(device_, queue.queueFamilyIndex, 0, &queue_);
@@ -259,7 +279,7 @@ void VulkanContext::create_device() {
 }
 
 void VulkanContext::print_report(std::ostream& output) const {
-    output << "Vulkan winding-number lab - checkpoint 1\n"
+    output << "Vulkan winding-number lab - device report\n"
            << "Loader API: " << api_version_string(loader_version_) << "\nRequested API: 1.3\n"
            << "Validation + synchronization validation: " << (validation_ ? "enabled" : "disabled") << "\n";
     for (std::size_t i = 0; i < devices_.size(); ++i) {
@@ -283,11 +303,18 @@ void VulkanContext::print_report(std::ostream& output) const {
            << "Enabled: accelerationStructure, rayQuery, bufferDeviceAddress, synchronization2\n"
            << "FP64 enabled: " << yes_no(devices_[selected_].shader_float64) << '\n'
            << "Logical device and compute queue created successfully.\n";
+    if (surface_) output << "Window surface and swapchain extension enabled; selected queue supports presentation.\n";
 }
 
 void VulkanContext::cleanup() noexcept {
-    // No GPU work is submitted in checkpoint 1, so there is no outstanding work to wait for.
-    if (device_) { vkDestroyDevice(device_, nullptr); device_ = VK_NULL_HANDLE; }
+    // Jobs complete their own submissions before releasing resources. This is a
+    // final best-effort wait during context teardown, including exception paths.
+    if (device_) {
+        (void)vkDeviceWaitIdle(device_);
+        vkDestroyDevice(device_, nullptr);
+        device_ = VK_NULL_HANDLE;
+    }
+    if (surface_) { vkDestroySurfaceKHR(instance_, surface_, nullptr); surface_ = VK_NULL_HANDLE; }
     if (messenger_) {
         const auto destroy = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
             vkGetInstanceProcAddr(instance_, "vkDestroyDebugUtilsMessengerEXT"));

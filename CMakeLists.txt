@@ -13,8 +13,9 @@ endif()
 find_package(Vulkan 1.3 REQUIRED COMPONENTS glslc)
 
 include(CTest)
-add_subdirectory(src)
+option(WINDING_ENABLE_GPU_TESTS "Run Vulkan GPU integration tests, including Windows presentation" OFF)
 add_subdirectory(shaders)
+add_subdirectory(src)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

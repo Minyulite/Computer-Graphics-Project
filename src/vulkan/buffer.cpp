@@ -1,0 +1,71 @@
+#include "vulkan/buffer.hpp"
+#include "vulkan/check.hpp"
+
+#include <bit>
+#include <optional>
+
+namespace winding {
+
+Buffer::Buffer(const VulkanContext& context, VkDeviceSize bytes, VkBufferUsageFlags usage,
+               VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred)
+    : device_(context.device()), bytes_(bytes) {
+    if (bytes == 0) throw std::runtime_error("Cannot allocate an empty Vulkan buffer.");
+    try {
+        VkBufferCreateInfo create{};
+        create.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        create.size = bytes;
+        create.usage = usage;
+        create.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        check_result(vkCreateBuffer(device_, &create, nullptr, &buffer_), "vkCreateBuffer");
+
+        VkMemoryRequirements requirements{};
+        vkGetBufferMemoryRequirements(device_, buffer_, &requirements);
+        VkPhysicalDeviceMemoryProperties memory{};
+        vkGetPhysicalDeviceMemoryProperties(context.physical_device(), &memory);
+        std::optional<std::uint32_t> chosen;
+        int best_score = -1;
+        for (std::uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
+            const auto flags = memory.memoryTypes[i].propertyFlags;
+            if (!(requirements.memoryTypeBits & (std::uint32_t{1} << i)) || (flags & required) != required) continue;
+            const auto score = std::popcount(flags & preferred);
+            if (score > best_score) { chosen = i; best_score = score; }
+        }
+        if (!chosen) throw std::runtime_error("No Vulkan memory type meets the buffer's requirements.");
+        properties_ = memory.memoryTypes[*chosen].propertyFlags;
+        VkMemoryAllocateInfo allocation{};
+        allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        allocation.allocationSize = requirements.size;
+        allocation.memoryTypeIndex = *chosen;
+        check_result(vkAllocateMemory(device_, &allocation, nullptr, &memory_), "vkAllocateMemory");
+        check_result(vkBindBufferMemory(device_, buffer_, memory_, 0), "vkBindBufferMemory");
+    } catch (...) {
+        cleanup();
+        throw;
+    }
+}
+
+Buffer::~Buffer() { cleanup(); }
+
+const void* Buffer::map_for_read() {
+    if (!(properties_ & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) throw std::runtime_error("Buffer memory is not host-visible.");
+    if (!mapped_) check_result(vkMapMemory(device_, memory_, 0, VK_WHOLE_SIZE, 0, &mapped_), "vkMapMemory");
+    if (!coherent()) {
+        // The caller must have waited for GPU completion. Mapping and invalidating
+        // the whole allocation also satisfies nonCoherentAtomSize alignment rules.
+        VkMappedMemoryRange range{};
+        range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+        range.memory = memory_;
+        range.offset = 0;
+        range.size = VK_WHOLE_SIZE;
+        check_result(vkInvalidateMappedMemoryRanges(device_, 1, &range), "vkInvalidateMappedMemoryRanges");
+    }
+    return mapped_;
+}
+
+void Buffer::cleanup() noexcept {
+    if (mapped_) { vkUnmapMemory(device_, memory_); mapped_ = nullptr; }
+    if (buffer_) { vkDestroyBuffer(device_, buffer_, nullptr); buffer_ = VK_NULL_HANDLE; }
+    if (memory_) { vkFreeMemory(device_, memory_, nullptr); memory_ = VK_NULL_HANDLE; }
+}
+
+} // namespace winding
