@@ -7,6 +7,9 @@ enumerates physical GPUs, checks project requirements, selects a suitable GPU,
 creates a logical device and compute queue, prints a report, and destroys those
 objects in reverse order. It submits no GPU work and opens no window yet.
 
+Checkpoint 2 adds `--case PATH` for testcase inspection before Vulkan startup;
+see [input-loading instructions](INPUTS.md).
+
 ## Build and run on Windows
 
 Use CMake 3.24 or newer, Visual Studio 2022 with the C++ desktop tools and Windows
@@ -46,6 +49,7 @@ or compiler. Other platforms have not been verified in this checkpoint.
 | Option | Behavior |
 | --- | --- |
 | No options, or `--info` | Initialize Vulkan and print the capability report |
+| `--case PATH` | Load and inspect a ready JSON testcase, its OBJ mesh, and optional CSV samples, then initialize Vulkan |
 | `--device INDEX` | Request a GPU by the index in the report; requirements still apply |
 | `--validation` | Require Khronos validation and synchronization validation |
 | `--no-validation` | Disable validation explicitly |
@@ -105,8 +109,8 @@ arguments were rejected with failure exit codes.
 Verify Debug startup with validation, Release startup, device-selection tests,
 and rejection of unsupported or invalid device overrides. Actual numerical
 algorithms, timestamps around GPU work, barriers for resources, shaders, and
-heatmaps belong to later checkpoints. The next agreed checkpoint is loading
-testcase manifests and OBJ meshes without changing their orientation or topology.
+heatmaps belong to later checkpoints. Testcase loading is covered by
+[checkpoint 2](INPUTS.md); the next checkpoint is a minimal GPU compute dispatch.
 
 Implementation references:
 
