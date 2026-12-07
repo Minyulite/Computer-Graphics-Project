@@ -1,0 +1,113 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+#include "common/solid_angle_fp32.glsl"
+#include "common/ray_proximity.glsl"
+layout(local_size_x=64) in;
+layout(set=0,binding=0) uniform accelerationStructureEXT scene;
+layout(set=0,binding=1,std430) readonly buffer Vertices { vec4 vertices[]; };
+layout(set=0,binding=2,std430) readonly buffer Faces { uint indices[]; };
+layout(set=0,binding=3,std430) readonly buffer Edges { uvec4 edges[]; };
+layout(set=0,binding=4,std430) readonly buffer Queries { vec4 queries[]; };
+struct Sample {
+    vec4 field;   // cone sum + compensation, winding, last minimum barycentric
+    uvec4 hits;   // last back/front/near counts, last attempt warning bits
+    uvec4 history;// attempts, all main candidates, warning union, primary warnings
+    uvec4 result; // accepted direction, fallback faces, flags, nearest-t bits
+};
+layout(set=0,binding=5,std430) buffer Results { Sample results[]; };
+layout(set=0,binding=6,std430) readonly buffer Directions { vec4 directions[]; }; // xyz, conservative t_max
+layout(push_constant) uniform Parameters {
+    uint base,count,tile_base,tile_count;
+    uint total_edges,total_faces,phase,attempt;
+    uint max_retries,candidate_limit;
+    float epsilon,proximity;
+} p;
+
+bool finite(float value) { return !isnan(value) && !isinf(value); }
+bool done(Sample s) { return s.result.x!=0xffffffffu || (s.result.z&64u)!=0; }
+void accumulate(inout float sum,inout float correction,float value) {
+    precise float adjusted=value-correction;
+    precise float updated=sum+adjusted;
+    precise float error=(updated-sum)-adjusted;
+    sum=updated; correction=error;
+}
+void trace_attempt(vec3 q,vec4 direction,inout Sample s) {
+    s.field=vec4(0,0,invalid_angle(),uintBitsToFloat(0x7f800000u)); s.hits=uvec4(0);
+    s.result.w=0x7f800000u; ++s.history.x;
+    if (p.attempt!=0) s.result.z|=1024u;
+    if (nearby_crossing(scene,q,direction.xyz,p.proximity)) s.hits.w|=16u;
+    rayQueryEXT ray;
+    rayQueryInitializeEXT(ray,scene,gl_RayFlagsNoOpaqueEXT,0xff,q,0,direction.xyz,direction.w);
+    while (rayQueryProceedEXT(ray)) {
+        if (rayQueryGetIntersectionTypeEXT(ray,false)!=gl_RayQueryCandidateIntersectionTriangleEXT) { s.hits.w|=2u; continue; }
+        if (s.hits.x+s.hits.y==p.candidate_limit) { s.hits.w|=1u; rayQueryTerminateEXT(ray); break; }
+        ++s.history.y;
+        if (rayQueryGetIntersectionFrontFaceEXT(ray,false)) ++s.hits.y; else ++s.hits.x;
+        vec2 uv=rayQueryGetIntersectionBarycentricsEXT(ray,false);
+        float smallest=min(min(uv.x,uv.y),1-uv.x-uv.y);
+        s.field.w=min(s.field.w,smallest);
+        if (smallest<=p.epsilon) { ++s.hits.z; s.hits.w|=8u; }
+        float t=rayQueryGetIntersectionTEXT(ray,false);
+        s.result.w=floatBitsToUint(min(uintBitsToFloat(s.result.w),t));
+        if (t==0 || t*length(direction.xyz)<=p.proximity) s.hits.w|=16u;
+    }
+}
+void decide(inout Sample s) {
+    if (s.hits.w==0) {
+        s.field.z=float(int(s.hits.x)-int(s.hits.y))-s.field.x*0.07957747154594766788;
+        if (!finite(s.field.z)) s.hits.w|=4u;
+    }
+    s.history.z|=s.hits.w;
+    if (p.attempt==0) s.history.w=s.hits.w;
+    s.result.z|=s.hits.w;
+    if (s.hits.w==0) {
+        s.result.x=p.attempt;
+        if (p.attempt!=0) s.result.z|=32u;
+    } else if ((s.hits.w&(1u|2u|16u))!=0 || p.attempt==p.max_retries) {
+        if ((s.hits.w&(1u|2u|16u))==0) s.result.z|=128u;
+        s.result.z|=64u; s.field.xy=vec2(0); s.field.z=invalid_angle();
+    }
+}
+void main() {
+    uint slot=gl_GlobalInvocationID.x;
+    if (slot>=p.count) return;
+    vec3 q=queries[p.base+slot].xyz;
+    Sample s;
+    if (p.phase==0 && p.attempt==0) {
+        s=Sample(vec4(0),uvec4(0),uvec4(0),uvec4(0xffffffffu,0,0,0x7f800000u));
+        trace_attempt(q,directions[0],s);
+    } else {
+        s=results[slot];
+        if (p.phase==3) {
+            if ((s.result.z&64u)==0) return;
+            for (uint i=0;i<p.tile_count;++i) {
+                uint f=3*(p.tile_base+i);
+                float angle=triangle_solid_angle(vertices[indices[f]].xyz,vertices[indices[f+1]].xyz,vertices[indices[f+2]].xyz,q);
+                accumulate(s.field.x,s.field.y,angle);
+            }
+            if (p.tile_base+p.tile_count==p.total_faces) {
+                s.field.z=s.field.x*0.07957747154594766788; s.result.y=p.total_faces;
+                if (!finite(s.field.z)) s.result.z|=256u;
+            }
+        } else {
+            if (done(s)) return;
+            if (p.phase==0) trace_attempt(q,directions[p.attempt],s);
+            else if (p.phase==1 && s.hits.w==0) {
+                bool valid=true;
+                // Each attempt derives its own closing cone from its new ray.
+                vec3 apex=scaled_direction(-directions[p.attempt].xyz,valid); float apex_length=length(apex);
+                for (uint i=0;i<p.tile_count;++i) {
+                    uvec4 edge=edges[p.tile_base+i];
+                    vec3 b=vertices[edge.y].xyz-q,c=vertices[edge.x].xyz-q;
+                    if (length(b)<=p.proximity || length(c)<=p.proximity) s.hits.w|=16u;
+                    float angle=valid ? float(edge.z)*cone_solid_angle(apex,apex_length,b,c) : invalid_angle();
+                    if (!finite(angle)) s.hits.w|=4u;
+                    accumulate(s.field.x,s.field.y,angle);
+                    if (s.hits.w!=0) break; // An unused partial cone is never accepted.
+                }
+            } else if (p.phase==2) decide(s);
+        }
+    }
+    results[slot]=s;
+}

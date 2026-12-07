@@ -12,7 +12,7 @@ add_library(winding_inputs STATIC app/testcase.cpp app/slice_motion.cpp mesh/mes
 target_include_directories(winding_inputs PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(winding_inputs SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
 
-add_library(winding_algorithms STATIC algorithms/brute_force/brute_force.cpp algorithms/ray_query/ray_scene.cpp algorithms/paper_base/paper_base.cpp algorithms/paper_robust/paper_robust.cpp)
+add_library(winding_algorithms STATIC algorithms/brute_force/brute_force.cpp algorithms/ray_query/ray_scene.cpp algorithms/paper_base/paper_base.cpp algorithms/paper_robust/paper_robust.cpp algorithms/ray_retry/ray_retry.cpp)
 target_link_libraries(winding_algorithms PUBLIC winding_vulkan winding_inputs)
 
 add_library(winding_visualization STATIC visualization/gradient_window.cpp visualization/heatmap_window.cpp)
@@ -46,9 +46,11 @@ add_custom_target(winding_runtime_shaders
         "${WINDING_PAPER_BASE_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/paper_base.comp.spv"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${WINDING_PAPER_ROBUST_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/paper_robust.comp.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${WINDING_RAY_RETRY_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/ray_retry.comp.spv"
     VERBATIM
 )
-add_dependencies(winding_runtime_shaders winding_shaders winding_gradient_shader winding_brute_force_fp32_shader winding_brute_force_fp64_shader winding_heatmap_shader winding_ray_query_shader winding_paper_base_shader winding_paper_robust_shader)
+add_dependencies(winding_runtime_shaders winding_shaders winding_gradient_shader winding_brute_force_fp32_shader winding_brute_force_fp64_shader winding_heatmap_shader winding_ray_query_shader winding_paper_base_shader winding_paper_robust_shader winding_ray_retry_shader)
 add_dependencies(winding_lab winding_runtime_shaders)
 
 foreach(target winding_vulkan winding_inputs winding_algorithms winding_visualization winding_lab)

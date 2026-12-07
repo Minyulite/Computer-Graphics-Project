@@ -3,14 +3,16 @@
 #include "algorithms/brute_force/brute_force.hpp"
 #include "algorithms/paper_base/paper_base.hpp"
 #include "algorithms/paper_robust/paper_robust.hpp"
+#include "algorithms/ray_retry/ray_retry.hpp"
 #include <iosfwd>
 
 namespace winding {
-enum class WindingMethod { brute_force, paper_base, paper_robust };
+enum class WindingMethod { brute_force, paper_base, paper_robust, ray_retry };
 struct WindingRunOptions {
     WindingMethod method=WindingMethod::brute_force;
     PaperEvaluator* paper_evaluator=nullptr; // Optional cache for the live view.
     PaperRobustEvaluator* robust_evaluator=nullptr;
+    RayRetryEvaluator* retry_evaluator=nullptr;
     bool slice = false, compare_fp64 = false;
     Precision precision = Precision::fp32;
     std::optional<std::array<std::uint32_t, 2>> resolution;
@@ -25,6 +27,7 @@ struct WindingRunResult {
     std::optional<BruteForceResult> fp64;
     std::vector<PaperSample> paper_diagnostics;
     std::vector<RobustSample> robust_diagnostics;
+    std::vector<RetrySample> retry_diagnostics;
 };
 void write_winding_csv(const std::filesystem::path& path, const WindingRunResult& result);
 WindingRunResult run_winding(const VulkanContext& context, const TestCase& testcase, const Mesh& mesh,

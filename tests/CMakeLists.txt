@@ -23,6 +23,16 @@ add_test(NAME robust_topology COMMAND robust_topology_tests)
 # Explicitly opt in: these exercise the real shader, driver, synchronization,
 # readback, and bounds guards and require the project's Vulkan device features.
 if(WINDING_ENABLE_GPU_TESTS)
+    add_executable(ray_retry_gpu_tests ray_retry_gpu_tests.cpp)
+    target_link_libraries(ray_retry_gpu_tests PRIVATE winding_algorithms)
+    add_dependencies(ray_retry_gpu_tests winding_ray_retry_shader)
+    add_test(NAME ray_retry_gpu COMMAND ray_retry_gpu_tests "${WINDING_RAY_RETRY_SPV}" "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(ray_retry_gpu PROPERTIES LABELS gpu TIMEOUT 180)
+    add_test(NAME ray_retry_unwelded COMMAND winding_lab --ray-retry
+        --case "${PROJECT_SOURCE_DIR}/testcases/03-high-boundary/case.json" --compare-fp64 --validation)
+    add_test(NAME ray_retry_case COMMAND winding_lab --ray-retry
+        --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --compare-fp64 --validation)
+    set_tests_properties(ray_retry_unwelded ray_retry_case PROPERTIES LABELS gpu TIMEOUT 120)
     add_executable(paper_robust_gpu_tests paper_robust_gpu_tests.cpp)
     target_link_libraries(paper_robust_gpu_tests PRIVATE winding_algorithms)
     add_dependencies(paper_robust_gpu_tests winding_paper_robust_shader)
@@ -69,6 +79,17 @@ if(WINDING_ENABLE_GPU_TESTS)
         foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES CMAKE_BUILD_TYPE)
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/${config}")
         endforeach()
+        add_test(NAME ray_retry_heatmap COMMAND winding_lab --heatmap --method ray_retry
+            --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --resolution 32 18
+            --compare-fp64 --hidden --frames 2 --validation
+            --capture "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/$<CONFIG>/retry-pair.ppm"
+            --output "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/$<CONFIG>/retry-pair.csv")
+        add_test(NAME ray_retry_slider COMMAND winding_lab --heatmap --method ray_retry --interactive --slider-test
+            --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --resolution 32 18
+            --hidden --frames 12 --resize-test --validation
+            --capture "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/$<CONFIG>/retry-slider.ppm"
+            --output "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/$<CONFIG>/retry-slider.csv")
+        set_tests_properties(ray_retry_heatmap ray_retry_slider PROPERTIES LABELS gpu TIMEOUT 120)
         add_test(NAME paper_robust_heatmap COMMAND winding_lab --heatmap --method paper_robust
             --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --resolution 32 18
             --compare-fp64 --hidden --frames 2 --validation

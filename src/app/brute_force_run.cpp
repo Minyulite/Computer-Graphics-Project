@@ -55,8 +55,9 @@ WindingRunResult run_winding(const VulkanContext& context, const TestCase& testc
     checkpoint();
     const bool paper=options.method==WindingMethod::paper_base;
     const bool robust=options.method==WindingMethod::paper_robust;
-    const char* label=robust ? "Paper-robust" : paper ? "Paper-base" : "Brute-force";
-    if ((paper || robust) && options.precision!=Precision::fp32) throw std::runtime_error("Paper modes use FP32; use --compare-fp64 for their brute-force reference.");
+    const bool retry=options.method==WindingMethod::ray_retry;
+    const char* label=retry ? "Ray-retry" : robust ? "Paper-robust" : paper ? "Paper-base" : "Brute-force";
+    if ((paper || robust || retry) && options.precision!=Precision::fp32) throw std::runtime_error("Ray methods use FP32; use --compare-fp64 for their brute-force reference.");
     if ((options.precision == Precision::fp64 || options.compare_fp64) && !context.device_info().shader_float64) {
         throw std::runtime_error("FP64 was requested, but this device does not support shaderFloat64.");
     }
@@ -93,7 +94,47 @@ WindingRunResult run_winding(const VulkanContext& context, const TestCase& testc
     compute_options.precision = options.precision;
     compute_options.keep_going = options.keep_going;
     auto& primary = result.primary;
-    if (robust) {
+    if (retry) {
+        std::unique_ptr<RayRetryEvaluator> temporary;
+        auto* evaluator=options.retry_evaluator;
+        if (!evaluator) { temporary=std::make_unique<RayRetryEvaluator>(context,mesh,shader_directory/"ray_retry.comp.spv"); evaluator=temporary.get(); }
+        RetryOptions computation; computation.direction=testcase.ray_direction; computation.keep_going=options.keep_going;
+        if (testcase.retry) {
+            computation.max_retries=testcase.retry->max_retries; computation.directions=testcase.retry->directions;
+            computation.barycentric_epsilon=static_cast<float>(testcase.retry->barycentric_epsilon);
+        }
+        const auto& stats=evaluator->statistics();
+        output<<"Ray-retry: bounded direction changes with a fresh cone per accepted attempt and direct GPU fallback.\n"
+              <<"Boundary: "<<stats.edge_records<<" records, |B| = "<<stats.oriented_edges<<"; CPU extraction: "<<stats.boundary_ms<<" ms\n"
+              <<"GPU BLAS/TLAS builds: "<<stats.scene.blas_ms<<" / "<<stats.scene.tlas_ms
+              <<" ms; edge upload: "<<stats.edge_upload_ms<<" ms; total setup wall: "<<stats.setup_ms<<" ms\n"
+              <<(testcase.retry ? "Manifest" : "Default")<<" retry schedule: up to "<<computation.max_retries
+              <<" retries, barycentric epsilon "<<computation.barycentric_epsilon<<".\n";
+        output<<std::setprecision(std::numeric_limits<float>::max_digits10);
+        for (std::size_t i=0;i<=computation.max_retries && i<=computation.directions.size();++i) {
+            const auto d=fp32_coordinates(i==0?computation.direction:computation.directions[i-1]);
+            output<<"  Effective direction "<<i<<": ["<<d[0]<<", "<<d[1]<<", "<<d[2]<<"]\n";
+        }
+        auto calculated=evaluator->evaluate(queries,computation);
+        primary=std::move(calculated.field); result.retry_diagnostics=std::move(calculated.diagnostics);
+        std::size_t retried=0,accepted_retry=0,exhausted=0,fallback=0,invalid=0;
+        std::uint64_t rays=0,candidates=0; std::uint32_t largest=0;
+        for (const auto& d : result.retry_diagnostics) {
+            rays+=d.attempts; candidates+=d.total_candidates; largest=std::max(largest,d.attempts);
+            if (d.attempts>1) ++retried;
+            if (d.flags&32U) ++accepted_retry;
+            if (d.flags&128U) ++exhausted;
+            if (d.flags&64U) ++fallback;
+            if (d.flags&256U) ++invalid;
+        }
+        output<<"Queries retried: "<<retried<<"; accepted after retry: "<<accepted_retry<<"; retry budgets exhausted: "<<exhausted
+              <<"; direct fallbacks: "<<fallback<<"; invalid final values: "<<invalid<<"\n"
+              <<"Main rays actually traced: "<<rays<<"; extra retry rays: "<<rays-queries.size()<<"; maximum attempts: "<<largest
+              <<"; counted candidates: "<<candidates<<"\n"
+              <<"GPU phases (including empty-pass overhead): traces/guards "<<calculated.trace_ms<<" ms, cones "<<calculated.cone_ms
+              <<" ms, decisions "<<calculated.decision_ms<<" ms, direct fallback passes "<<calculated.fallback_ms<<" ms\n"
+              <<"Warnings are retained as history. No local auxiliary patches are used.\n";
+    } else if (robust) {
         std::unique_ptr<PaperRobustEvaluator> temporary;
         auto* evaluator=options.robust_evaluator;
         if (!evaluator) { temporary=std::make_unique<PaperRobustEvaluator>(context,mesh,shader_directory/"paper_robust.comp.spv"); evaluator=temporary.get(); }
@@ -147,7 +188,7 @@ WindingRunResult run_winding(const VulkanContext& context, const TestCase& testc
         output<<"Batch limits: 256 queries x 1024 faces; each query still sums every face.\n";
         primary=brute_force(context,mesh,queries,shader(shader_directory,options.precision),compute_options);
     }
-    report(primary, options.precision, output,robust ? "paper_robust" : paper ? "paper_base (uncorrected)" : "brute force");
+    report(primary, options.precision, output,retry ? "ray_retry" : robust ? "paper_robust" : paper ? "paper_base (uncorrected)" : "brute force");
     bool samples_passed = true;
     std::vector<double> reference;
     if (!options.slice) {
@@ -168,7 +209,7 @@ WindingRunResult run_winding(const VulkanContext& context, const TestCase& testc
         }
         // Diagnostic only: slices can contain surface queries. Do not hide them
         // or turn this raw comparison into the final experiment's accuracy gate.
-        (void)compare(primary.values, fp64->values, testcase.classification_threshold, robust ? "Paper-robust versus FP64 brute force" : paper ? "Paper-base versus FP64 brute force" : "FP32 versus FP64", output);
+        (void)compare(primary.values, fp64->values, testcase.classification_threshold, retry ? "Ray-retry versus FP64 brute force" : robust ? "Paper-robust versus FP64 brute force" : paper ? "Paper-base versus FP64 brute force" : "FP32 versus FP64", output);
     }
     if (options.output) {
         write_winding_csv(*options.output, result);
@@ -185,11 +226,14 @@ void write_winding_csv(const std::filesystem::path& path, const WindingRunResult
     if (!csv) throw std::runtime_error("Cannot create output CSV: " + path.string());
     const bool paper=!result.paper_diagnostics.empty();
     const bool robust=!result.robust_diagnostics.empty();
+    const bool retry=!result.retry_diagnostics.empty();
     if (paper && result.paper_diagnostics.size()!=result.queries.size()) throw std::runtime_error("CSV paper diagnostic counts disagree.");
     if ((paper && robust) || (robust && result.robust_diagnostics.size()!=result.queries.size())) throw std::runtime_error("CSV robust diagnostic counts disagree.");
+    if ((retry && (paper || robust)) || (retry && result.retry_diagnostics.size()!=result.queries.size())) throw std::runtime_error("CSV retry diagnostic counts disagree.");
     csv << std::setprecision(17) << "x,y,z,w" << (result.fp64 ? ",w_fp64" : "")
         << (paper || robust ? ",paper_flags,back_hits,front_hits,near_edge_hits" : "")
-        << (robust ? ",patch_faces,retained_back_hits,retained_front_hits,fallback_faces,auxiliary_winding\n" : "\n");
+        << (robust ? ",patch_faces,retained_back_hits,retained_front_hits,fallback_faces,auxiliary_winding" : "")
+        << (retry ? ",retry_flags,primary_flags,last_flags,attempts,retries,direction_index,total_candidates,fallback_faces,last_back_hits,last_front_hits,last_near_edge_hits" : "")<<'\n';
     for (std::size_t i = 0; i < result.queries.size(); ++i) {
         const auto& q = result.queries[i];
         csv << q[0] << ',' << q[1] << ',' << q[2] << ',' << result.primary.values[i];
@@ -202,6 +246,12 @@ void write_winding_csv(const std::filesystem::path& path, const WindingRunResult
             const auto& d=result.robust_diagnostics[i];
             csv<<','<<d.flags<<','<<d.back_hits<<','<<d.front_hits<<','<<d.near_edge_hits
                <<','<<d.patch_faces<<','<<d.retained_back_hits<<','<<d.retained_front_hits<<','<<d.fallback_faces<<','<<d.auxiliary_winding;
+        }
+        if (retry) {
+            const auto& d=result.retry_diagnostics[i];
+            const auto direction=d.direction_index==UINT32_MAX?std::int64_t{-1}:d.direction_index;
+            csv<<','<<d.flags<<','<<d.primary_flags<<','<<d.attempt_flags<<','<<d.attempts<<','<<d.attempts-1<<','<<direction
+               <<','<<d.total_candidates<<','<<d.fallback_faces<<','<<d.back_hits<<','<<d.front_hits<<','<<d.near_edge_hits;
         }
         csv << '\n';
     }

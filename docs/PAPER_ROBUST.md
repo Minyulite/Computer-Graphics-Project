@@ -3,7 +3,7 @@
 `paper_robust` is the FP32 Vulkan port of the paper's local auxiliary-mesh
 correction, with bounded patch storage and direct GPU fallback. `paper_base`
 remains available as the uncorrected diagnostic. The proposed `ray_retry`
-research variant is not implemented in this checkpoint.
+research variant is implemented separately in [checkpoint 12](RAY_RETRY.md).
 
 ## Run it
 
@@ -227,6 +227,6 @@ target or every possible mesh/query configuration.
 | `tests/robust_topology_tests.cpp` | Independent checks of metadata incidence/orientation |
 | `tests/paper_robust_gpu_tests.cpp` | Analytic, non-manifold, singular, overflow, fallback, cancellation, and real-case checks |
 
-Verification results are recorded in [PROGRESS.md](PROGRESS.md). The next
-algorithm checkpoint is bounded ray retries, reusing the same numerical
-foundation and making the fallback/correction trade-off measurable.
+Verification results are recorded in [PROGRESS.md](PROGRESS.md). Checkpoint 12
+reuses the same numerical foundation for bounded retries. The later evaluation
+and benchmark harness will measure the fallback/correction trade-off fairly.

@@ -3,8 +3,8 @@
 This checkpoint computes winding numbers using Vulkan ray queries and a
 boundary-cone sum. The mode is named **`paper_base` (uncorrected)**. It is an
 intermediate implementation with no local correction. The corrected mode is
-available separately in [checkpoint 11](PAPER_ROBUST.md). Bounded ray retries
-are still pending. Do not present `paper_base` as the `paper_robust` baseline.
+available separately in [checkpoint 11](PAPER_ROBUST.md), and bounded ray retries
+in [checkpoint 12](RAY_RETRY.md). Do not present `paper_base` as the `paper_robust` baseline.
 
 [Checkpoint 10](NUMERICAL_STABILITY.md) subsequently fixes the large finite
 FP32 cone errors reported below. The measurements in this page's table are
@@ -174,4 +174,4 @@ in the later experiment harness.
 
 The finite cone fix is in [checkpoint 10](NUMERICAL_STABILITY.md), and the local
 robustness port is in [checkpoint 11](PAPER_ROBUST.md). Bounded ray retries are
-the next algorithm checkpoint.
+implemented in [checkpoint 12](RAY_RETRY.md); final evaluation remains pending.

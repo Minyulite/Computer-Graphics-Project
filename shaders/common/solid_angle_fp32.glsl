@@ -48,3 +48,10 @@ float cone_solid_angle(vec3 a,float length_a,vec3 b,vec3 c) {
     if (denominator==0) return orientation*(numerator<0 ? -pi : pi);
     return orientation*2*atan(numerator,denominator);
 }
+
+// Shared direct/patch surface evaluation for both robustness methods.
+float triangle_solid_angle(vec3 vertex_a,vec3 vertex_b,vec3 vertex_c,vec3 query) {
+    bool valid=true;
+    vec3 a=scaled_direction(vertex_a-query,valid);
+    return valid ? cone_solid_angle(a,length(a),vertex_b-query,vertex_c-query) : invalid_angle();
+}

@@ -35,6 +35,7 @@ void print_help() {
                  "       winding_lab --ray-query-check [--case PATH]\n"
                  "       winding_lab --paper-base --case PATH [--slice --resolution W H] [--compare-fp64]\n"
                  "       winding_lab --paper-robust --case PATH [--slice --resolution W H] [--compare-fp64]\n"
+                 "       winding_lab --ray-retry --case PATH [--slice --resolution W H] [--compare-fp64]\n"
                  "\nInspect inputs, report Vulkan capabilities, or run the selected GPU checkpoint.\n"
                  "  --info           Print the capability report (the default action).\n"
                  "  --case PATH      Load a ready JSON testcase, its OBJ mesh, and optional CSV samples.\n"
@@ -58,7 +59,8 @@ void print_help() {
                  "  --ray-query-check  Build BLAS/TLAS and verify all-hit ray traversal (optional case diagnostic).\n"
                  "  --paper-base     Evaluate signed crossings minus boundary cones (uncorrected).\n"
                  "  --paper-robust   Apply the paper's local patch correction and GPU direct fallback.\n"
-                 "  --method M       Heatmap method: brute_force (default), paper_base, or paper_robust.\n"
+                 "  --ray-retry      Use bounded ray retries, recomputed cones, and GPU direct fallback.\n"
+                 "  --method M       Heatmap method: brute_force (default), paper_base, paper_robust, or ray_retry.\n"
                  "  --device INDEX   Use this enumerated GPU, provided it meets the requirements.\n"
                  "  --validation     Require Khronos and synchronization validation.\n"
                  "  --no-validation  Disable validation explicitly.\n"
@@ -98,7 +100,7 @@ int main(int argc, char** argv) {
         bool brute_force = false, precision_specified = false, heatmap = false;
         bool interactive = false, slider_test = false;
         bool ray_query_check = false;
-        bool paper_base=false, paper_robust=false, method_specified=false;
+        bool paper_base=false, paper_robust=false, ray_retry=false, method_specified=false;
         winding::WindingRunOptions brute_options;
 #ifdef NDEBUG
         options.validation = false;
@@ -116,13 +118,15 @@ int main(int argc, char** argv) {
             if (argument == "--ray-query-check") { ray_query_check = true; continue; }
             if (argument == "--paper-base") { paper_base=true; continue; }
             if (argument == "--paper-robust") { paper_robust=true; continue; }
+            if (argument == "--ray-retry") { ray_retry=true; continue; }
             if (argument == "--method") {
-                if (++i==argc) throw std::runtime_error("--method requires brute_force, paper_base, or paper_robust.");
+                if (++i==argc) throw std::runtime_error("--method requires brute_force, paper_base, paper_robust, or ray_retry.");
                 const std::string_view method(argv[i]);
                 if (method=="brute_force") brute_options.method=winding::WindingMethod::brute_force;
                 else if (method=="paper_base") brute_options.method=winding::WindingMethod::paper_base;
                 else if (method=="paper_robust") brute_options.method=winding::WindingMethod::paper_robust;
-                else throw std::runtime_error("--method requires brute_force, paper_base, or paper_robust; ray_retry is not implemented yet.");
+                else if (method=="ray_retry") brute_options.method=winding::WindingMethod::ray_retry;
+                else throw std::runtime_error("--method requires brute_force, paper_base, paper_robust, or ray_retry.");
                 method_specified=true; continue;
             }
             if (argument == "--slice") { brute_options.slice = true; continue; }
@@ -203,18 +207,19 @@ int main(int argc, char** argv) {
             throw std::runtime_error("Unknown argument: " + std::string(argument) + ". Use --help for usage.");
         }
         if (elements && !compute_check) throw std::runtime_error("--elements requires --compute-check.");
-        if (method_specified && !heatmap) throw std::runtime_error("--method requires --heatmap; use --paper-base or --paper-robust for terminal evaluation.");
+        if (method_specified && !heatmap) throw std::runtime_error("--method requires --heatmap; use --paper-base, --paper-robust, or --ray-retry for terminal evaluation.");
         if (paper_base) brute_options.method=winding::WindingMethod::paper_base;
         if (paper_robust) brute_options.method=winding::WindingMethod::paper_robust;
+        if (ray_retry) brute_options.method=winding::WindingMethod::ray_retry;
         if (brute_options.method!=winding::WindingMethod::brute_force && brute_options.precision!=winding::Precision::fp32)
-            throw std::runtime_error("Paper modes use FP32; add --compare-fp64 for a brute-force reference.");
+            throw std::runtime_error("Ray methods use FP32; add --compare-fp64 for a brute-force reference.");
         if (interactive && !heatmap) throw std::runtime_error("--interactive requires --heatmap.");
         if (interactive && (brute_options.precision != winding::Precision::fp32 || brute_options.compare_fp64)) throw std::runtime_error("Interactive preview uses FP32. Run FP64 comparisons separately with the static heatmap or brute-force modes.");
         if (slider_test && (!interactive || gradient_options.frames < 8)) throw std::runtime_error("--slider-test requires --interactive and --frames of at least 8.");
-        const bool terminal_winding=brute_force || paper_base || paper_robust;
+        const bool terminal_winding=brute_force || paper_base || paper_robust || ray_retry;
         if (static_cast<int>(gradient) + static_cast<int>(compute_check) + static_cast<int>(terminal_winding) + static_cast<int>(heatmap) + static_cast<int>(ray_query_check)>1 ||
-            static_cast<int>(brute_force)+static_cast<int>(paper_base)+static_cast<int>(paper_robust)>1)
-            throw std::runtime_error("Choose one execution mode: --gradient, --compute-check, --brute-force, --paper-base, --paper-robust, --heatmap, or --ray-query-check.");
+            static_cast<int>(brute_force)+static_cast<int>(paper_base)+static_cast<int>(paper_robust)+static_cast<int>(ray_retry)>1)
+            throw std::runtime_error("Choose one execution mode: --gradient, --compute-check, --brute-force, --paper-base, --paper-robust, --ray-retry, --heatmap, or --ray-query-check.");
         if (!terminal_winding && !heatmap && (brute_options.slice || brute_options.resolution || brute_options.compare_fp64 || brute_options.output || precision_specified)) throw std::runtime_error("Winding calculation options require a winding execution mode or --heatmap.");
         if ((terminal_winding || heatmap) && !case_path) throw std::runtime_error("Winding calculation requires --case PATH.");
         if (heatmap) {

@@ -4,7 +4,8 @@ The application now builds a triangle acceleration structure on Vulkan and
 uses a compute shader to inspect ray intersections. This is the intersection
 foundation for the paper's algorithm. [Checkpoint 9](PAPER_BASE.md) adds the
 boundary contribution and uncorrected winding heatmaps; [checkpoint 11](PAPER_ROBUST.md)
-adds the local robustness port. Retries remain later work. This page describes
+adds the local robustness port, and [checkpoint 12](RAY_RETRY.md) adds bounded
+retries. This page describes
 the raw intersection diagnostic.
 
 ## Run the analytic self-check

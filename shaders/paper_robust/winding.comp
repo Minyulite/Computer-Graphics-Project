@@ -2,6 +2,7 @@
 #extension GL_EXT_ray_query : require
 #extension GL_GOOGLE_include_directive : require
 #include "common/solid_angle_fp32.glsl"
+#include "common/ray_proximity.glsl"
 layout(local_size_x=64) in;
 layout(set=0,binding=0) uniform accelerationStructureEXT scene;
 layout(set=0,binding=1,std430) readonly buffer Vertices { vec4 vertices[]; };
@@ -66,9 +67,7 @@ bool contains(uint slot,uint count,uint id) {
     return low<count && selected[start+low]==id;
 }
 float surface_angle(uvec3 f,vec3 q) {
-    bool valid=true;
-    vec3 a=scaled_direction(vertices[f.x].xyz-q,valid);
-    return valid ? cone_solid_angle(a,length(a),vertices[f.y].xyz-q,vertices[f.z].xyz-q) : invalid_angle();
+    return triangle_solid_angle(vertices[f.x].xyz,vertices[f.y].xyz,vertices[f.z].xyz,q);
 }
 float closing_angle(uint from,uint to,vec3 q,vec3 apex,float length_apex) {
     return cone_solid_angle(apex,length_apex,vertices[to].xyz-q,vertices[from].xyz-q);
@@ -78,18 +77,7 @@ void trace_initial(uint slot,vec3 q,inout Sample s) {
     // Vulkan traversal can omit a t=0 intersection. A short guard segment
     // straddling q detects nearby crossings for the paper's direct fallback.
     // The winding query and the primary crossing ray still start at q.
-    float step=p.proximity/length(p.direction.xyz);
-    if (step>0) {
-        rayQueryEXT guard_ray;
-        vec3 guard_origin=q-step*p.direction.xyz;
-        if (any(isinf(guard_origin)) || any(isnan(guard_origin))) s.raw.w|=16u;
-        else {
-            rayQueryInitializeEXT(guard_ray,scene,gl_RayFlagsNoOpaqueEXT,0xff,guard_origin,0,p.direction.xyz,2*step);
-            while (rayQueryProceedEXT(guard_ray)) {
-                s.raw.w|=16u; rayQueryTerminateEXT(guard_ray); break;
-            }
-        }
-    }
+    if (nearby_crossing(scene,q,p.direction.xyz,p.proximity)) s.raw.w|=16u;
     rayQueryEXT ray;
     rayQueryInitializeEXT(ray,scene,gl_RayFlagsNoOpaqueEXT,0xff,q,0,p.direction.xyz,p.t_max);
     while (rayQueryProceedEXT(ray)) {

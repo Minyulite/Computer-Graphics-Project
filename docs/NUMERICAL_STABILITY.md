@@ -143,7 +143,7 @@ A source snapshot taken before the changes is at
 because checkpoint 9 was awaiting commit-title approval when this work began.
 That local snapshot is for development history, not a required build input.
 
-Checkpoint 11's correction reuses this stable numerical foundation. Bounded
-retries are the next algorithm checkpoint. Warm-run throughput and GPU
+Checkpoint 11's correction and [checkpoint 12's retries](RAY_RETRY.md) reuse this
+stable numerical foundation. Warm-run throughput and GPU
 memory/performance targets still need separate measurements; improved accuracy
 is not a speedup claim.

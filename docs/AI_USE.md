@@ -44,6 +44,33 @@ ray counts and references remain unchanged for the unwelded set. Datasets were
 not modified. GPU port limits and reproducible commands are in PAPER_ROBUST.md;
 final accuracy/performance claims and team source review remain pending.
 
+Checkpoint 12 (2026-12-07, Codex): implemented bounded deterministic ray retries
+in `src/algorithms/ray_retry/` and `shaders/ray_retry/`, with a fresh closing cone
+for each attempt, per-query history/counters, explicit exhaustion and direct
+Vulkan fallback. Added manifest/default schedules, headless CSV, cached RETRY
+static/reference views and the live slider. Extracted the existing proximity
+guard and surface-angle wrapper into shared shader helpers so the robustness
+baseline and extension use the same arithmetic and guard. Added GPU regressions
+and updated run instructions, limitations and handoff notes. Checked Vulkan's
+ray-traversal watertightness language; retries cannot certify omitted hits.
+
+Verification: standard Debug/Release builds and all 35 enabled CTests passed
+with zero validation errors/warnings. Independent test-only CPU double surface
+atan2 and analytic fixtures cover changed retry crossings/cones, signed
+non-manifold geometry, primary acceptance, zero/eight retry budgets, repeated
+bad directions, prefix selection, candidate/proximity fallback, invalid surface
+queries, guards, partial batches and cancellation/reuse. The open-square test
+requires a changed cone to recover w=1/6. All 240 unwelded samples pass; the
+original NaN returns 1 after one retry without direct fallback. An aligned
+octahedron slice uses 148 extra rays and passes all 576 analytic queries without
+fallback. Raw unwelded MAE/max versus Vulkan FP64 are 2.158e-8/1.788e-7.
+Saved typical/octahedron sets and small-hole/shrunken-soup slices also pass.
+Retry/robust/heatmap SPIR-V validated for Vulkan 1.3; retry has no Float64
+capability. Six invalid CLI combinations were rejected, paired/slider exports
+were checked in both configurations, and losslessly encoded captures were
+inspected. Testcases were unchanged. Final distance exclusion, fair timing,
+memory accounting and team source review remain pending; no speedup is claimed.
+
 Checkpoint 7 build correction: the first regular Debug build copied the new
 heatmap shader before the link failed on the running executable. Its old
 runtime shader was restored atomically from checkpoint 6's committed source

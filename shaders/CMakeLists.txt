@@ -61,11 +61,22 @@ add_custom_command(
     OUTPUT "${paper_robust_spv}"
     COMMAND Vulkan::glslc --target-env=vulkan1.3 -Werror "-I${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/paper_robust/winding.comp" -o "${paper_robust_spv}"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/paper_robust/winding.comp" "${CMAKE_CURRENT_SOURCE_DIR}/common/solid_angle_fp32.glsl"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/paper_robust/winding.comp" "${CMAKE_CURRENT_SOURCE_DIR}/common/solid_angle_fp32.glsl" "${CMAKE_CURRENT_SOURCE_DIR}/common/ray_proximity.glsl"
     VERBATIM
 )
 add_custom_target(winding_paper_robust_shader DEPENDS "${paper_robust_spv}")
 set(WINDING_PAPER_ROBUST_SPV "${paper_robust_spv}" PARENT_SCOPE)
+
+set(ray_retry_spv "${CMAKE_CURRENT_BINARY_DIR}/ray_retry.comp.spv")
+add_custom_command(
+    OUTPUT "${ray_retry_spv}"
+    COMMAND Vulkan::glslc --target-env=vulkan1.3 -Werror "-I${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ray_retry/winding.comp" -o "${ray_retry_spv}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ray_retry/winding.comp" "${CMAKE_CURRENT_SOURCE_DIR}/common/solid_angle_fp32.glsl" "${CMAKE_CURRENT_SOURCE_DIR}/common/ray_proximity.glsl"
+    VERBATIM
+)
+add_custom_target(winding_ray_retry_shader DEPENDS "${ray_retry_spv}")
+set(WINDING_RAY_RETRY_SPV "${ray_retry_spv}" PARENT_SCOPE)
 
 foreach(precision fp32 fp64)
     set(brute_force_spv "${CMAKE_CURRENT_BINARY_DIR}/brute_force_${precision}.comp.spv")

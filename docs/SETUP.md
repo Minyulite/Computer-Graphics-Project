@@ -33,6 +33,9 @@ reproduction commands and the remaining exact singularity.
 Checkpoint 11 adds `--paper-robust` and `--heatmap --method paper_robust`, including
 live mode. See [paper-robust instructions](PAPER_ROBUST.md) for correction,
 fallback, CSV flags, and validation limits.
+Checkpoint 12 adds `--ray-retry` and `--heatmap --method ray_retry`, including live
+mode. See [ray-retry instructions](RAY_RETRY.md) for schedules, cone recomputation,
+fallback, counters and current limitations.
 
 ## Build and run on Windows
 

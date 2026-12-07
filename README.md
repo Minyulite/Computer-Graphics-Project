@@ -12,7 +12,7 @@ robustness method. All three compared implementations will run on Vulkan.
 
 ## Current state
 
-Checkpoints 1 through 11 are implemented. `winding_lab` initializes Vulkan, checks all GPUs,
+Checkpoints 1 through 12 are implemented. `winding_lab` initializes Vulkan, checks all GPUs,
 selects a suitable device, creates a logical device and compute queue, reports
 capabilities, and shuts down. Debug builds enable Khronos validation and
 synchronization validation by default. With `--case`, it also loads and validates
@@ -36,10 +36,15 @@ with the live slider. Checkpoint 10 improves FP32 cone precision. Checkpoint 11
 adds `--paper-robust` and `--heatmap --method paper_robust` for local auxiliary
 patch correction, cancellation of common singular cone chains, and bounded
 direct GPU fallback. The original unwelded NaN now returns 1 through a six-face
-patch. This is an FP32 Vulkan port with documented limits; retries, final
-distance-based evaluation, and full-resolution performance remain future work.
+patch. Checkpoint 12 adds `--ray-retry` and `--heatmap --method ray_retry` with
+bounded direction changes, fresh cones, per-query counters, and direct GPU
+fallback. Both corrected methods share the stable FP32 kernel and proximity
+guard. Final distance-based evaluation and full-resolution performance remain
+future work; the current ports have documented accuracy limits.
 See [paper-base](docs/PAPER_BASE.md), [numerical stability](docs/NUMERICAL_STABILITY.md),
 and [paper-robust instructions](docs/PAPER_ROBUST.md) for commands and evidence.
+See [ray-retry instructions](docs/RAY_RETRY.md) for the extension, settings,
+counter/CSV meanings, and current results.
 The [checkpoint roadmap](docs/ROADMAP.md) records completed and proposed work,
 including the future 3D mesh-and-slice-plane view.
 
@@ -215,6 +220,8 @@ cmake --build --preset debug
 .\build\msvc\bin\Debug\winding_lab.exe --heatmap --method paper_base --interactive --case testcases/02-edge-vertex/case.json --resolution 64 36
 .\build\msvc\bin\Debug\winding_lab.exe --paper-robust --case testcases/03-high-boundary/case.json --compare-fp64
 .\build\msvc\bin\Debug\winding_lab.exe --heatmap --method paper_robust --interactive --case testcases/02-edge-vertex/case.json --resolution 64 36
+.\build\msvc\bin\Debug\winding_lab.exe --ray-retry --case testcases/03-high-boundary/case.json --compare-fp64
+.\build\msvc\bin\Debug\winding_lab.exe --heatmap --method ray_retry --interactive --case testcases/02-edge-vertex/case.json --resolution 64 36
 ctest --preset debug
 ```
 
@@ -260,6 +267,8 @@ See [checkpoint 10 numerical stability](docs/NUMERICAL_STABILITY.md) for the FP3
 cone fix, its independent regression, and updated numerical results.
 See [checkpoint 11 paper robustness](docs/PAPER_ROBUST.md) for local corrections,
 singular-chain cancellation, bounded fallback, CSV flags, and the ROBUST viewer.
+See [checkpoint 12 ray retries](docs/RAY_RETRY.md) for bounded direction changes,
+fresh cone evaluation, direct fallback, per-query statistics, and the RETRY viewer.
 
 ## Experiments
 

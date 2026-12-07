@@ -11,6 +11,7 @@ HeatmapData display_data(const WindingRunResult& result, const std::array<double
     data.comparison = result.fp64.has_value(); data.primary_fp64 = precision == Precision::fp64;
     data.paper_base=!result.paper_diagnostics.empty();
     data.paper_robust=!result.robust_diagnostics.empty();
+    data.ray_retry=!result.retry_diagnostics.empty();
     data.values.reserve(result.primary.values.size() * (data.comparison ? 2 : 1));
     const auto append = [&](const auto& values) { for (double value : values) data.values.push_back(static_cast<float>(value)); };
     append(result.primary.values);
@@ -39,6 +40,7 @@ void run_winding_heatmap(ContextOptions options, ValidationMessages& messages,
     live.initial.physical_extent = testcase.slice.extent;
     live.initial.paper_base=calculation.method==WindingMethod::paper_base;
     live.initial.paper_robust=calculation.method==WindingMethod::paper_robust;
+    live.initial.ray_retry=calculation.method==WindingMethod::ray_retry;
     const auto count = std::uint64_t{live.initial.resolution[0]} * live.initial.resolution[1];
     // Preview allocations are explicit and bounded, independent of window size.
     if (!count || count > 2073600) throw std::runtime_error("Interactive preview supports at most 1920 x 1080 sample points.");
@@ -48,12 +50,14 @@ void run_winding_heatmap(ContextOptions options, ValidationMessages& messages,
     // cache here cannot accidentally keep it alive after the context closes.
     std::weak_ptr<PaperEvaluator> cached_paper;
     std::weak_ptr<PaperRobustEvaluator> cached_robust;
+    std::weak_ptr<RayRetryEvaluator> cached_retry;
     live.evaluate = [&](const VulkanContext& context, double offset, const std::function<bool()>& pump) {
         auto moved = testcase;
         moved.slice = translated_slice(testcase.slice, motion.normal, offset);
         auto computation = calculation;
         std::shared_ptr<PaperEvaluator> evaluator;
         std::shared_ptr<PaperRobustEvaluator> robust_evaluator;
+        std::shared_ptr<RayRetryEvaluator> retry_evaluator;
         computation.quiet = true; computation.output.reset(); computation.keep_going = pump;
         if (computation.method==WindingMethod::paper_base) {
             evaluator=cached_paper.lock();
@@ -65,10 +69,16 @@ void run_winding_heatmap(ContextOptions options, ValidationMessages& messages,
             if (!robust_evaluator) { robust_evaluator=std::make_shared<PaperRobustEvaluator>(context,mesh,shader_directory/"paper_robust.comp.spv"); cached_robust=robust_evaluator; }
             computation.robust_evaluator=robust_evaluator.get();
         }
+        if (computation.method==WindingMethod::ray_retry) {
+            retry_evaluator=cached_retry.lock();
+            if (!retry_evaluator) { retry_evaluator=std::make_shared<RayRetryEvaluator>(context,mesh,shader_directory/"ray_retry.comp.spv"); cached_retry=retry_evaluator; }
+            computation.retry_evaluator=retry_evaluator.get();
+        }
         candidate = run_winding(context, moved, mesh, {}, shader_directory, computation, std::cout);
         auto data=display_data(*candidate,testcase.slice.extent,Precision::fp32);
         data.resource_owner=std::move(evaluator);
         if (robust_evaluator) data.resource_owner=std::move(robust_evaluator);
+        if (retry_evaluator) data.resource_owner=std::move(retry_evaluator);
         return data;
     };
     live.on_display = [&](double offset) {

@@ -20,6 +20,12 @@ recorded as checkpoint 14 in [the roadmap](ROADMAP.md) and is not implemented ye
   warning check, bounded changes of ray direction, and a brute-force fallback
   when detected suspicious attempts exhaust the retry budget.
 
+All three computational methods are implemented through checkpoint 12. The
+retry variant also handles detected singular cones and sends incomplete
+traversals/proximity warnings directly to GPU surface summation. See
+[the retry policy](RAY_RETRY.md) and [the local-correction port](PAPER_ROBUST.md)
+for their explicit implementation choices. Final evaluation is still pending.
+
 Retry directions, thresholds, and retry limits are experimental parameters.
 Retries do not guarantee detection of entirely missed intersections. Do not
 claim that this variant is more accurate or faster before measuring it.
