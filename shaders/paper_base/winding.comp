@@ -44,13 +44,13 @@ void main() {
         }
     } else state=results[index];
     bool valid=true;
-    vec3 apex=unit_direction(-p.direction.xyz,valid);
+    vec3 apex=scaled_direction(-p.direction.xyz,valid);
+    float apex_length=length(apex);
     for (uint i=0;i<p.edge_count;++i) {
         uvec4 edge=edges[p.edge_base+i];
         // Reverse M's directed edge so the closing triangle cancels it.
-        vec3 b=unit_direction(vertices[edge.y].xyz-q,valid);
-        vec3 c=unit_direction(vertices[edge.x].xyz-q,valid);
-        float contribution=valid ? float(edge.z)*solid_angle_directions(apex,b,c) : invalid_angle();
+        vec3 b=vertices[edge.y].xyz-q, c=vertices[edge.x].xyz-q;
+        float contribution=valid ? float(edge.z)*cone_solid_angle(apex,apex_length,b,c) : invalid_angle();
         if (isnan(contribution) || isinf(contribution)) state.counts.w|=4u;
         precise float adjusted=contribution-state.winding.y;
         precise float updated=state.winding.x+adjusted;

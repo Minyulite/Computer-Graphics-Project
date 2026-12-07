@@ -19,6 +19,11 @@ add_test(NAME oriented_boundary COMMAND boundary_tests)
 # Explicitly opt in: these exercise the real shader, driver, synchronization,
 # readback, and bounds guards and require the project's Vulkan device features.
 if(WINDING_ENABLE_GPU_TESTS)
+    add_executable(paper_precision_gpu_tests paper_precision_gpu_tests.cpp)
+    target_link_libraries(paper_precision_gpu_tests PRIVATE winding_algorithms)
+    add_dependencies(paper_precision_gpu_tests winding_paper_base_shader)
+    add_test(NAME paper_precision_gpu COMMAND paper_precision_gpu_tests "${WINDING_PAPER_BASE_SPV}" "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(paper_precision_gpu PROPERTIES LABELS gpu TIMEOUT 120)
     add_executable(paper_base_gpu_tests paper_base_gpu_tests.cpp)
     target_link_libraries(paper_base_gpu_tests PRIVATE winding_algorithms)
     add_dependencies(paper_base_gpu_tests winding_paper_base_shader)

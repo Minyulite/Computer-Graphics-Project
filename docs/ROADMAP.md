@@ -1,0 +1,37 @@
+# Checkpoint roadmap
+
+This records the roadmap discussed with the user on 2026-12-07. Work proceeds
+one checkpoint at a time. A future item does not authorize implementing the
+whole remaining project. Commit titles require the user's approval.
+
+| Checkpoint | Scope | State |
+| --- | --- | --- |
+| 1 | Vulkan setup, GPU selection, validation, build presets | Implemented |
+| 2 | OBJ/JSON/CSV testcase loading and topology inspection | Implemented |
+| 3 | First compute shader, synchronization, readback and guards | Implemented |
+| 4 | Resizable window and compute-image presentation | Implemented |
+| 5 | Vulkan FP32 brute force and optional FP64 numerical reference | Implemented |
+| 6 | Static/paired reference heatmaps and captures | Implemented |
+| 7 | Live slice-position slider and cancellation | Implemented |
+| 8 | BLAS/TLAS builds and all-hit ray queries | Implemented |
+| 9 | Paper-base crossings minus boundary cones, static/live views, diagnostics | Implemented; original robustness absent |
+| 10 | Investigate and fix finite cone precision | Implemented; exact ray/vertex singularity remains |
+| 11 | Paper's original robustness correction and independent validation | Next algorithm checkpoint |
+| 12 | Bounded barycentric ray retries, recomputed cones, defined fallback | Proposed |
+| 13 | Distance-based surface exclusion, accuracy/classification metrics, correction/retry/fallback statistics | Proposed |
+| 14 | Final comparison viewer: 3D mesh, translucent slice plane, shared slider, paired method heatmaps and absolute-error display | Proposed visualization addition |
+| 15 | Optimize resource reuse/submissions, measure GPU/CPU/display costs and memory, assess full resolution | Proposed |
+| 16 | Three testcase experiments, suitability assessment, figures, reproducible commands and final report | Proposed |
+
+The 3D mesh-and-plane view was not explicit in the earlier written scope. It
+was proposed after the user showed a mesh with a translucent cutting plane.
+The current application displays 2D slice heatmaps and a slider; it does not
+yet draw the mesh or plane in 3D. The future view should allow camera rotation
+and zoom and use the same plane to drive both comparison heatmaps.
+
+Checkpoint 10 addresses numerical evaluation of the base formula. It does not
+implement the paper's local auxiliary-mesh correction or the proposed ray retry
+research variant. All final comparisons still require the original robust
+baseline, shared effective inputs, and separately measured numerical accuracy
+and performance. See [current state](PROGRESS.md),
+[numerical fix](NUMERICAL_STABILITY.md), and [project scope](PROJECT.md).

@@ -1,6 +1,6 @@
 # Project handoff
 
-Updated 2026-12-07 after checkpoint 9. Check Git status/history before resuming.
+Updated 2026-12-07 after checkpoint 10. Check Git status/history before resuming.
 
 ## Git and user preferences
 
@@ -11,11 +11,14 @@ Updated 2026-12-07 after checkpoint 9. Check Git status/history before resuming.
 - Checkpoint 8: `bd9b020`,
   `feat: add Vulkan acceleration structures and ray queries`.
   The user approved this exact title; the commit was made before checkpoint 9.
-- Checkpoint 9 is implemented and verified, but uncommitted. Approval of a new
-  commit title is required before committing it. Do not infer approval from the
-  earlier checkpoint 8 title.
+- Checkpoints 9 and 10 are implemented and verified, but uncommitted. A title
+  `feat: add paper-base winding numbers and heatmaps` was proposed for checkpoint
+  9; the user has not approved it. Approval of commit titles is still required.
+  Do not infer approval from the earlier checkpoint 8 title. A local checkpoint
+  9 source snapshot is at `results/checkpoint10/checkpoint9-source/` (29 files,
+  SHA256 manifest, tracked diff), so its state is preserved separately.
 - Use the standard `build/msvc/bin/Debug/winding_lab.exe` path in instructions.
-  Both standard Debug and Release builds include checkpoint 9. No executable
+  Both standard Debug and Release builds include checkpoint 10. No executable
   was left running after the verification runs. Historical `build/slider-msvc`
   output is older; it was only a workaround for an earlier locked executable.
 - Work incrementally. Do not infer authorization to implement every remaining
@@ -33,6 +36,14 @@ crossings minus boundary-cone winding. Indexed directed-edge imbalance and
 multiplicity are preserved, including unwelded/non-manifold inputs. A persistent
 `PaperEvaluator` caches geometry, AS, boundary, and pipeline across live updates.
 The window owns its GPU producer so it dies before the Vulkan context.
+
+Checkpoint 10 fixes large finite FP32 cone errors. The direct denominator
+cancelled near antipodal directions and was not evaluated symmetrically under
+edge reversal. The shader now uses an equivalent rationalized tangent/cross
+form, FMA product residuals, and canonical endpoint arithmetic with orientation
+as a sign. No FP64 shader feature, input/ray perturbation, welding, or reduction
+of the 57,600-record boundary workload was introduced. See
+`docs/NUMERICAL_STABILITY.md` for the derivation and before/after evidence.
 
 Commands from the repository root:
 
@@ -52,11 +63,17 @@ CSV flags, timing scope, and run instructions.
 
 ## Verification and unresolved numerical issues
 
-- Standard Debug and Release builds passed. All 23 enabled CTests pass in each
-  configuration (the two initially failing Debug fixtures passed after fixing
-  test state reset and capture-directory setup). GPU/window runs reported zero
-  Vulkan validation errors/warnings. New paper-base and modified heatmap SPIR-V
-  passed `spirv-val --target-env vulkan1.3`.
+- Standard Debug and Release builds passed. All 24 enabled CTests pass in each
+  configuration. GPU/window runs reported zero Vulkan validation errors/warnings.
+  Paper-base SPIR-V passed `spirv-val --target-env vulkan1.3`; its only capabilities
+  are Shader and RayQueryKHR. Checkpoint 9's heatmap SPIR-V also validated.
+- New `paper_precision_gpu` independently checks thin cones, axial/oblique rays,
+  three scales, direction reversal/scaling, orientation reversal, all 239 finite
+  unwelded saved samples, and eight open-soup points including the old largest
+  errors. It requires the exact singularity to remain invalid. The same new test
+  rejects the checkpoint 9 shader (`0.231185` versus approximately zero on the
+  first thin fixture); it passes with the new shader. CPU double surface `atan2`
+  references do not use the new cone algebra. See `tests/paper_precision_gpu_tests.cpp`.
 - Independent test-only CPU double `atan2` checks cover fractional open/closed,
   reversed/weighted, unwelded and seeded random soups. Tests also cover partial
   groups, tiled accumulation, cancellation/reuse, output guards, invalid inputs,
@@ -66,15 +83,18 @@ CSV flags, timing scope, and run instructions.
   contained 576 zero-valued points on the outside plane at effective `z=2.2`.
 - All 240 typical and 1,000 edge/vertex saved samples passed raw expected-value
   checks and agreed with GPU FP64. These saved samples do not certify robustness.
-- **Large unwelded primary case fails**: 239/240 finite results, finite-pair MAE
-  about `5.085e-5`, max error `0.003735`, classification agreement `99.5833%`.
-  One singular cone is NaN. The CLI correctly failed the saved-sample gate and
-  exported `results/checkpoint9-unwelded.csv`. Do not hide this limitation.
-- A 32 x 18 small-hole slice had MAE `3.123e-6` and max error `0.0001655`.
-  A 32 x 18 shrunken-soup-0.7 slice had MAE `1.478e-4`, max error `0.003505`,
-  and **no warning flags**. Both classified identically to FP64. Finite cone
-  error needs investigation alongside the original paper correction. Barycentric
-  warnings cannot detect all cone errors or entirely omitted ray hits.
+- **Large unwelded primary case still fails due to one exact singularity**:
+  239/240 finite results, finite-pair MAE now `2.167e-8`, max error `1.788e-7`,
+  classification agreement still `99.5833%`. Old MAE/max were `5.085e-5`/`0.003735`.
+  Effective query `(4.8,0,0)` remains NaN with flags 12 (4 singular cone + 8 edge
+  warning), versus reference 1. The CLI correctly fails the raw saved-sample
+  gate and still exports `results/checkpoint10/unwelded.csv`.
+- A 32 x 18 small-hole slice now has MAE `8.014e-9`, max error `9.973e-8`.
+  A 32 x 18 shrunken-soup-0.7 slice now has MAE `7.213e-8`, max error `5.743e-7`
+  (old MAE `1.478e-4`, max `0.003505`). Both have 576/576 finite values and 100%
+  classification agreement. Inputs, ray counts, near-edge counts, and FP64
+  references match the checkpoint 9 CSVs exactly. New exports/logs are in
+  `results/checkpoint10/`; the old checkpoint 9 outputs remain available.
 - NaNs are magenta; palette clips only displayed finite values. Exports and
   numerical metrics retain raw values. Slice comparison exits are diagnostic;
   a zero exit does not certify accuracy. No near-surface distance exclusion yet.
@@ -86,13 +106,13 @@ CSV flags, timing scope, and run instructions.
 
 ## Next work
 
-Implement and independently verify the paper's original local robustness
-correction and investigate finite cone precision on large boundaries. Then add
-bounded direction retries with recomputed cones and a defined fallback. Remaining
-evaluation work includes distance-based surface exclusion, paired research
-method views, error maps, fair warm GPU timing, memory accounting, and final
-full-workload measurements. Existing live mode is a preview, not a certified
-full-resolution real-time result.
+Checkpoint 11: implement and independently verify the paper's original local
+robustness correction. The exact cone/ray singularity remains a required fixture;
+do not replace NaNs by zero or silently perturb queries. Reuse the stable cone
+arithmetic for both baseline and future retries. Remaining proposed checkpoints
+are recorded in `docs/ROADMAP.md`, including the requested 3D mesh-and-plane view
+at checkpoint 14. They are planning context, not blanket implementation approval.
+Existing live mode is a preview, not a certified full-resolution real-time result.
 
 The user has deferred dataset changes; do not regenerate or edit testcases.
 `testcases/REVIEW_NOTES.md` records concerns: saved CSVs are not the aligned-ray

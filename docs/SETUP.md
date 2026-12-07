@@ -27,6 +27,9 @@ and intersection diagnostics; see [ray-query instructions](RAY_QUERY.md).
 Checkpoint 9 adds `--paper-base` and `--heatmap --method paper_base`, including
 the live slider. See [paper-base instructions](PAPER_BASE.md) for commands and
 the uncorrected method's measured numerical limitations.
+Checkpoint 10 improves FP32 boundary-cone accuracy; see the
+[numerical-stability instructions](NUMERICAL_STABILITY.md) for regression and
+reproduction commands and the remaining exact singularity.
 
 ## Build and run on Windows
 

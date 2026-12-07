@@ -6,6 +6,11 @@ intermediate implementation: the paper's original local robustness correction
 and our bounded ray retries are still pending. Do not present it as the final
 `paper_robust` research baseline.
 
+[Checkpoint 10](NUMERICAL_STABILITY.md) subsequently fixes the large finite
+FP32 cone errors reported below. The measurements in this page's table are
+the original checkpoint 9 results; the linked page gives the updated results
+and the exact singularity that still remains.
+
 ## Run it
 
 From the repository root in PowerShell, using the usual executable path:
@@ -161,7 +166,7 @@ in the later experiment harness.
 | `src/mesh/boundary.hpp` / `.cpp` | Indexed oriented boundary with multiplicity |
 | `src/algorithms/paper_base/paper_base.hpp` / `.cpp` | Persistent scene, boundary upload, compute pipeline, bounded evaluation, diagnostics/readback |
 | `shaders/paper_base/winding.comp` | All-hit signed crossings and tiled cone sum |
-| `shaders/common/solid_angle_fp32.glsl` | FP32 direction normalization and solid angles |
+| `shaders/common/solid_angle_fp32.glsl` | Scaled FP32 cone vectors and stable solid angles (updated in checkpoint 10) |
 | `src/app/brute_force_run.hpp` / `.cpp` | Shared `run_winding` runner, comparisons, CSV |
 | `src/app/heatmap_run.cpp` | Method selection and live evaluator lifetime |
 | `tests/boundary_tests.cpp`, `tests/paper_base_gpu_tests.cpp` | CPU boundary checks and independent GPU numerical checks |
