@@ -35,7 +35,8 @@ The shader gets the image dimensions through `imageSize`, checks the pixel
 bounds, and writes a color with `imageStore`. It uses no mesh data. `--case`
 can still inspect a testcase, but does not turn this gradient into a winding
 heatmap. [Checkpoint 5](BRUTE_FORCE.md) implements numerical brute-force winding
-and CSV export before connecting it to this viewer.
+and CSV export. [Checkpoint 6](HEATMAP.md) shares the renderer to display actual
+winding-number heatmaps.
 
 A swapchain is the collection of images that the window system presents. The
 application enables the required surface/Win32 instance extensions and the

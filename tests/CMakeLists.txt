@@ -22,6 +22,16 @@ if(WINDING_ENABLE_GPU_TESTS)
         set_tests_properties(compute_check_${count} PROPERTIES LABELS gpu TIMEOUT 60)
     endforeach()
     if(WIN32)
+        add_executable(heatmap_window_tests heatmap_window_tests.cpp)
+        target_link_libraries(heatmap_window_tests PRIVATE winding_visualization)
+        add_dependencies(heatmap_window_tests winding_heatmap_shader)
+        add_test(NAME heatmap_window COMMAND heatmap_window_tests "${WINDING_HEATMAP_SPV}"
+            "${CMAKE_CURRENT_BINARY_DIR}/heatmap-captures/$<CONFIG>")
+        set_tests_properties(heatmap_window PROPERTIES LABELS gpu TIMEOUT 60)
+        add_test(NAME heatmap_case COMMAND winding_lab --heatmap
+            --case "${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" --resolution 32 18
+            --hidden --frames 2 --validation)
+        set_tests_properties(heatmap_case PROPERTIES LABELS gpu TIMEOUT 60)
         add_test(NAME gradient_window COMMAND winding_lab --gradient --hidden --frames 12 --resize-test --verify-gradient --validation)
         set_tests_properties(gradient_window PROPERTIES LABELS gpu TIMEOUT 60)
     endif()

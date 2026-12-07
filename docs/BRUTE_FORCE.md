@@ -53,7 +53,8 @@ The export is numerical data; it is not the testcase loader's
 At 1920 x 1080, the octahedron requires **16,986,931,200 triangle/query
 evaluations**. The implementation batches this work but still performs all of
 it. Full-resolution runs, especially FP64, can take substantial time. This
-checkpoint does not connect winding values to the gradient window yet.
+checkpoint exports numerical data. [Checkpoint 6](HEATMAP.md) adds a window
+that displays those values as a heatmap.
 
 | Option | Meaning |
 | --- | --- |
@@ -67,6 +68,8 @@ checkpoint does not connect winding values to the gradient window yet.
 
 Choose one execution mode: brute force, compute check, or gradient window.
 All existing device and validation options still apply.
+The separate `--heatmap` mode and its window options are documented in
+[checkpoint 6](HEATMAP.md).
 
 ## How the calculation runs
 

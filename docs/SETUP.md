@@ -18,6 +18,8 @@ Checkpoint 4 adds the optional Windows `--gradient` window; see
 remain available without a window.
 Checkpoint 5 adds `--brute-force --case PATH`, optional FP64 reference checks,
 and slice CSV export; see [brute-force instructions](BRUTE_FORCE.md).
+Checkpoint 6 adds `--heatmap --case PATH --resolution W H` for winding-number
+images, optional paired precision views, and capture; see [heatmap instructions](HEATMAP.md).
 
 ## Build and run on Windows
 

@@ -45,16 +45,18 @@ bool compare(std::span<const double> values, std::span<const double> reference, 
 }
 } // namespace
 
-void run_brute_force(const VulkanContext& context, const TestCase& testcase, const Mesh& mesh,
+BruteForceRunResult run_brute_force(const VulkanContext& context, const TestCase& testcase, const Mesh& mesh,
                      std::span<const ExpectedSample> expected, const std::filesystem::path& shader_directory,
                      const BruteForceRunOptions& options, std::ostream& output) {
     if ((options.precision == Precision::fp64 || options.compare_fp64) && !context.device_info().shader_float64) {
         throw std::runtime_error("FP64 was requested, but this device does not support shaderFloat64.");
     }
+    BruteForceRunResult result;
     std::vector<Vec3> queries;
     if (options.slice) {
         auto slice = testcase.slice;
         if (options.resolution) slice.resolution = *options.resolution;
+        result.resolution = slice.resolution;
         const auto count = std::uint64_t{slice.resolution[0]} * slice.resolution[1];
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(context.physical_device(), &properties);
@@ -79,7 +81,8 @@ void run_brute_force(const VulkanContext& context, const TestCase& testcase, con
            << "Near-surface distance exclusion is not implemented yet (manifest distance: " << testcase.surface_exclusion_distance << ").\n" << std::flush;
     BruteForceOptions compute_options;
     compute_options.precision = options.precision;
-    const auto primary = brute_force(context, mesh, queries, shader(shader_directory, options.precision), compute_options);
+    auto& primary = result.primary;
+    primary = brute_force(context, mesh, queries, shader(shader_directory, options.precision), compute_options);
     report(primary, options.precision, output);
     bool samples_passed = true;
     std::vector<double> reference;
@@ -89,7 +92,7 @@ void run_brute_force(const VulkanContext& context, const TestCase& testcase, con
         samples_passed = compare(primary.values, reference, testcase.classification_threshold, "Saved expected samples", output);
         output << "Saved-sample check " << (samples_passed ? "PASSED" : "FAILED") << ".\n";
     }
-    std::optional<BruteForceResult> fp64;
+    auto& fp64 = result.fp64;
     if (options.compare_fp64) {
         compute_options.precision = Precision::fp64;
         fp64 = brute_force(context, mesh, queries, shader(shader_directory, Precision::fp64), compute_options);
@@ -117,5 +120,6 @@ void run_brute_force(const VulkanContext& context, const TestCase& testcase, con
         output << "Winding values saved to " << options.output->string() << '\n';
     }
     if (!samples_passed) throw std::runtime_error("Saved-sample validation failed; inspect the reported raw errors.");
+    return result;
 }
 } // namespace winding

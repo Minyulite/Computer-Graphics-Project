@@ -1,4 +1,5 @@
 #include "visualization/gradient_window.hpp"
+#include "visualization/heatmap_window.hpp"
 #include "vulkan/buffer.hpp"
 #include "vulkan/check.hpp"
 #include "vulkan/shader.hpp"
@@ -155,15 +156,15 @@ void image_barrier(VkCommandBuffer command, VkImage image, VkImageLayout old_lay
     vkCmdPipelineBarrier2(command, &dependency);
 }
 
-class GradientRenderer {
+class ComputeImageRenderer {
 public:
-    GradientRenderer(const VulkanContext& context, const std::filesystem::path& shader, bool verify)
-        : context(context), device(context.device()), verify(verify) {
+    ComputeImageRenderer(const VulkanContext& context, const std::filesystem::path& shader, bool verify, const HeatmapData* heatmap = nullptr)
+        : context(context), device(context.device()), verify(verify), heatmap(heatmap) {
         try { initialize(shader); } catch (...) { cleanup(); throw; }
     }
-    ~GradientRenderer() { cleanup(); }
-    GradientRenderer(const GradientRenderer&) = delete;
-    GradientRenderer& operator=(const GradientRenderer&) = delete;
+    ~ComputeImageRenderer() { cleanup(); }
+    ComputeImageRenderer(const ComputeImageRenderer&) = delete;
+    ComputeImageRenderer& operator=(const ComputeImageRenderer&) = delete;
 
     void recreate(VkExtent2D requested) {
         check_result(vkDeviceWaitIdle(device), "vkDeviceWaitIdle(resize)");
@@ -223,6 +224,7 @@ public:
         finished.resize(count, VK_NULL_HANDLE);
         for (auto& value : finished) check_result(vkCreateSemaphore(device, &semaphore, nullptr, &value), "vkCreateSemaphore(present)");
         gradient = std::make_unique<GradientImage>(context, extent);
+        if (heatmap) parameters = heatmap_parameters(*heatmap, extent);
         if (verify) readback = std::make_unique<Buffer>(context, VkDeviceSize{extent.width} * extent.height * 4,
             VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
@@ -233,7 +235,7 @@ public:
         vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
         initialized = false;
         ++recreations;
-        std::cout << "Gradient surface: " << extent.width << " x " << extent.height << ", " << images.size() << " swapchain images\n";
+        std::cout << (heatmap ? "Heatmap" : "Gradient") << " surface: " << extent.width << " x " << extent.height << ", " << images.size() << " swapchain images\n";
     }
 
     bool draw() {
@@ -253,6 +255,7 @@ public:
             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT);
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout, 0, 1, &descriptor, 0, nullptr);
+        if (heatmap) vkCmdPushConstants(command, pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(parameters), &parameters);
         vkCmdDispatch(command, (extent.width + 15) / 16, (extent.height + 15) / 16, 1);
         image_barrier(command, gradient->image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
@@ -304,15 +307,16 @@ public:
     }
 
     void capture(const std::filesystem::path& path) const {
-        if (last_pixels.empty()) throw std::runtime_error("No gradient frame is available to capture.");
+        if (last_pixels.empty()) throw std::runtime_error("No computed image is available to capture.");
         if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
         std::ofstream output(path, std::ios::binary);
         output << "P6\n" << last_extent.width << ' ' << last_extent.height << "\n255\n";
         for (std::size_t i = 0; i < last_pixels.size(); i += 4) output.write(reinterpret_cast<const char*>(last_pixels.data() + i), 3);
-        if (!output) throw std::runtime_error("Cannot write gradient PPM capture: " + path.string());
+        if (!output) throw std::runtime_error("Cannot write PPM capture: " + path.string());
     }
     std::uint32_t recreations = 0;
     std::uint32_t verified_frames = 0;
+    std::uint32_t readback_frames = 0;
     std::uint32_t submitted_frames = 0;
 private:
     void initialize(const std::filesystem::path& path) {
@@ -320,19 +324,38 @@ private:
         VkShaderModuleCreateInfo module{}; module.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
         module.codeSize = words.size() * 4; module.pCode = words.data();
         check_result(vkCreateShaderModule(device, &module, nullptr, &shader), "vkCreateShaderModule(gradient)");
-        const VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+        const std::array<VkDescriptorSetLayoutBinding, 2> bindings{{
+            {0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}}};
         VkDescriptorSetLayoutCreateInfo layout{}; layout.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        layout.bindingCount = 1; layout.pBindings = &binding;
+        layout.bindingCount = heatmap ? 2U : 1U; layout.pBindings = bindings.data();
         check_result(vkCreateDescriptorSetLayout(device, &layout, nullptr, &descriptor_layout), "vkCreateDescriptorSetLayout(gradient)");
-        const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1};
+        const std::array<VkDescriptorPoolSize, 2> sizes{{{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}}};
         VkDescriptorPoolCreateInfo pool{}; pool.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pool.maxSets = 1; pool.poolSizeCount = 1; pool.pPoolSizes = &size;
+        pool.maxSets = 1; pool.poolSizeCount = heatmap ? 2U : 1U; pool.pPoolSizes = sizes.data();
         check_result(vkCreateDescriptorPool(device, &pool, nullptr, &descriptor_pool), "vkCreateDescriptorPool(gradient)");
         VkDescriptorSetAllocateInfo set{}; set.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         set.descriptorPool = descriptor_pool; set.descriptorSetCount = 1; set.pSetLayouts = &descriptor_layout;
         check_result(vkAllocateDescriptorSets(device, &set, &descriptor), "vkAllocateDescriptorSets(gradient)");
+        if (heatmap) {
+            validate_heatmap(*heatmap);
+            VkPhysicalDeviceProperties properties{};
+            vkGetPhysicalDeviceProperties(context.physical_device(), &properties);
+            const VkDeviceSize bytes = heatmap->values.size() * sizeof(float);
+            if (bytes > properties.limits.maxStorageBufferRange) throw std::runtime_error("Heatmap field exceeds the storage-buffer limit.");
+            field = std::make_unique<Buffer>(context, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            field->write_bytes(std::as_bytes(std::span(heatmap->values)));
+            const VkDescriptorBufferInfo info{field->handle(), 0, bytes};
+            VkWriteDescriptorSet write{}; write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write.dstSet = descriptor; write.dstBinding = 1; write.descriptorCount = 1;
+            write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; write.pBufferInfo = &info;
+            vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+        }
+        const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(HeatmapParameters)};
         VkPipelineLayoutCreateInfo pipeline_info{}; pipeline_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         pipeline_info.setLayoutCount = 1; pipeline_info.pSetLayouts = &descriptor_layout;
+        if (heatmap) { pipeline_info.pushConstantRangeCount = 1; pipeline_info.pPushConstantRanges = &push; }
         check_result(vkCreatePipelineLayout(device, &pipeline_info, nullptr, &pipeline_layout), "vkCreatePipelineLayout(gradient)");
         VkComputePipelineCreateInfo pipeline_create{}; pipeline_create.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
         pipeline_create.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -354,14 +377,15 @@ private:
         check_result(vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences(readback)");
         last_pixels.resize(static_cast<std::size_t>(extent.width) * extent.height * 4);
         std::memcpy(last_pixels.data(), readback->map_for_read(), last_pixels.size());
-        for (std::uint32_t y = 0; y < extent.height; ++y) for (std::uint32_t x = 0; x < extent.width; ++x) {
+        if (!heatmap) for (std::uint32_t y = 0; y < extent.height; ++y) for (std::uint32_t x = 0; x < extent.width; ++x) {
             const auto i = (std::size_t{y} * extent.width + x) * 4;
             const auto r = static_cast<int>(std::lround(255.0 * x / std::max(1U, extent.width - 1)));
             const auto g = static_cast<int>(std::lround(255.0 * y / std::max(1U, extent.height - 1)));
             if (std::abs(int(last_pixels[i]) - r) > 1 || std::abs(int(last_pixels[i + 1]) - g) > 1 ||
                 std::abs(int(last_pixels[i + 2]) - 64) > 1 || last_pixels[i + 3] != 255) throw std::runtime_error("Gradient pixel verification failed.");
         }
-        last_extent = extent; ++verified_frames;
+        last_extent = extent; ++readback_frames;
+        if (!heatmap) ++verified_frames;
     }
     void clear_swapchain() noexcept {
         readback.reset(); gradient.reset();
@@ -380,10 +404,14 @@ private:
         if (descriptor_pool) vkDestroyDescriptorPool(device, descriptor_pool, nullptr);
         if (descriptor_layout) vkDestroyDescriptorSetLayout(device, descriptor_layout, nullptr);
         if (shader) vkDestroyShaderModule(device, shader, nullptr);
+        field.reset();
     }
     const VulkanContext& context;
     VkDevice device;
     bool verify;
+    const HeatmapData* heatmap;
+    HeatmapParameters parameters{};
+    std::unique_ptr<Buffer> field;
     VkExtent2D extent{}, last_extent{};
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     std::vector<VkImage> images;
@@ -403,11 +431,11 @@ private:
     VkFence fence = VK_NULL_HANDLE;
     VkSemaphore available = VK_NULL_HANDLE;
 };
-} // namespace
-
-void run_gradient_window(ContextOptions options, ValidationMessages& messages,
-                         const std::filesystem::path& shader_path, const GradientOptions& settings) {
-    NativeWindow window(settings.hidden);
+void run_window(ContextOptions options, ValidationMessages& messages,
+                 const std::filesystem::path& shader_path, const GradientOptions& settings,
+                 const std::function<HeatmapData(const VulkanContext&)>& prepare = {}) {
+    // A batch calculation can take time. Show the window once its field is ready.
+    NativeWindow window(prepare ? true : settings.hidden);
     options.instance_extensions = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
     options.create_surface = [&window](VkInstance instance) {
         VkWin32SurfaceCreateInfoKHR create{}; create.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
@@ -420,7 +448,21 @@ void run_gradient_window(ContextOptions options, ValidationMessages& messages,
     };
     VulkanContext context(options, messages);
     context.print_report(std::cout);
-    GradientRenderer renderer(context, shader_path, settings.verify || settings.capture.has_value());
+    std::optional<HeatmapData> heatmap;
+    if (prepare) {
+        heatmap = prepare(context);
+        validate_heatmap(*heatmap);
+        const auto caption = heatmap->comparison ? L"Winding heatmap - FP32 | FP64 - Escape to close" :
+                             heatmap->primary_fp64 ? L"Winding heatmap - FP64 - Escape to close" :
+                                                    L"Winding heatmap - FP32 - Escape to close";
+        if (!SetWindowTextW(window.handle, caption)) throw std::runtime_error("Cannot set heatmap window title.");
+        std::cout << "\nHeatmap: " << heatmap->resolution[0] << " x " << heatmap->resolution[1] << " samples per panel"
+                  << "\nFixed scale: purple = 0, teal = 0.5, yellow = 1; display clips finite values to [0,1]."
+                  << "\nMagenta = non-finite. Slice +u points right; +v points up."
+                  << "\nWinding evaluation is complete. Window frames present the computed field; they are not winding frame timings.\n";
+        if (!settings.hidden) ShowWindow(window.handle, SW_SHOW);
+    }
+    ComputeImageRenderer renderer(context, shader_path, settings.verify || settings.capture.has_value(), heatmap ? &*heatmap : nullptr);
     std::uint32_t frames = 0;
     while (!window.closed && (!settings.frames || frames < settings.frames)) {
         window.poll();
@@ -439,10 +481,26 @@ void run_gradient_window(ContextOptions options, ValidationMessages& messages,
         }
     }
     if (settings.resize_test && renderer.recreations < 3) throw std::runtime_error("Resize exercise did not recreate all expected swapchains.");
-    if ((settings.verify || settings.capture) && renderer.verified_frames == 0) throw std::runtime_error("No GPU gradient images were verified.");
-    if (settings.capture) { renderer.capture(*settings.capture); std::cout << "Gradient PPM capture: " << settings.capture->string() << '\n'; }
-    std::cout << "Gradient window finished: " << frames << " frames, " << renderer.recreations
-              << " swapchain creations, " << renderer.verified_frames << " GPU images verified.\n";
+    if ((settings.verify || settings.capture) && renderer.readback_frames == 0) throw std::runtime_error("No GPU images were read back.");
+    if (settings.capture) { renderer.capture(*settings.capture); std::cout << (heatmap ? "Heatmap" : "Gradient") << " PPM capture: " << settings.capture->string() << '\n'; }
+    std::cout << (heatmap ? "Heatmap" : "Gradient") << " window finished: " << frames << " frames, " << renderer.recreations
+              << " swapchain creations, " << renderer.readback_frames << " GPU images read back";
+    if (!heatmap) std::cout << ", " << renderer.verified_frames << " gradient images verified";
+    std::cout << ".\n";
+}
+} // namespace
+
+void run_gradient_window(ContextOptions options, ValidationMessages& messages,
+                         const std::filesystem::path& shader, const GradientOptions& settings) {
+    run_window(std::move(options), messages, shader, settings);
+}
+
+void run_heatmap_window(ContextOptions options, ValidationMessages& messages,
+                        const std::filesystem::path& shader, const GradientOptions& settings,
+                        const std::function<HeatmapData(const VulkanContext&)>& prepare) {
+    if (!prepare) throw std::runtime_error("Heatmap window requires a field calculation.");
+    if (settings.verify) throw std::runtime_error("Gradient pixel verification requires --gradient.");
+    run_window(std::move(options), messages, shader, settings, prepare);
 }
 } // namespace winding
 
@@ -450,6 +508,10 @@ void run_gradient_window(ContextOptions options, ValidationMessages& messages,
 namespace winding {
 void run_gradient_window(ContextOptions, ValidationMessages&, const std::filesystem::path&, const GradientOptions&) {
     throw std::runtime_error("The gradient window currently supports Windows. Headless modes remain available.");
+}
+void run_heatmap_window(ContextOptions, ValidationMessages&, const std::filesystem::path&, const GradientOptions&,
+                        const std::function<HeatmapData(const VulkanContext&)>&) {
+    throw std::runtime_error("The heatmap window currently supports Windows. Headless modes remain available.");
 }
 } // namespace winding
 #endif

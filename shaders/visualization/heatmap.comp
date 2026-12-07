@@ -1,0 +1,68 @@
+#version 460
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0, rgba8) writeonly uniform image2D output_image;
+layout(set = 0, binding = 1, std430) readonly buffer Winding { float values[]; };
+layout(push_constant) uniform Parameters {
+    uint width, height, panes, primary_fp64;
+    uint plot_x, plot_y, plot_width, plot_height;
+    uint bar_y, bar_height, font_scale, padding;
+} p;
+
+vec3 color(float w) {
+    if (isnan(w) || isinf(w)) return vec3(1, 0, 1);
+    float t = clamp(w, 0.0, 1.0);
+    vec3 low = vec3(0.267, 0.005, 0.329);
+    vec3 middle = vec3(0.128, 0.567, 0.551);
+    vec3 high = vec3(0.993, 0.906, 0.144);
+    return t <= 0.5 ? mix(low, middle, 2*t) : mix(middle, high, 2*t-1);
+}
+
+// Original 5 x 7 bitmap glyphs for F, P, 3, 2, 6, 4, 0, 1.
+const uint font[56] = uint[](
+    31,16,16,30,16,16,16, 30,17,17,30,16,16,16,
+    30,1,1,14,1,1,30, 14,17,1,2,4,8,31,
+    14,16,16,30,17,17,14, 2,6,10,18,31,2,2,
+    14,17,19,21,25,17,14, 4,12,4,4,4,4,14);
+bool glyph(ivec2 pixel, ivec2 origin, uint symbol) {
+    ivec2 pos = pixel - origin;
+    if (any(lessThan(pos, ivec2(0)))) return false;
+    pos /= int(p.font_scale);
+    if (pos.x >= 5 || pos.y >= 7) return false;
+    return (font[symbol*7 + uint(pos.y)] & (1u << uint(4-pos.x))) != 0;
+}
+
+void main() {
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    uvec2 size = uvec2(imageSize(output_image));
+    if (any(greaterThanEqual(pixel, size))) return;
+    vec3 rgb = vec3(0.055, 0.065, 0.085);
+    uint pane_width = size.x / p.panes;
+    if (pane_width != 0 && pixel.x / pane_width < p.panes) {
+        uint pane = pixel.x / pane_width;
+        uint x = pixel.x - pane*pane_width;
+        if (x >= p.plot_x && x - p.plot_x < p.plot_width &&
+            pixel.y >= p.plot_y && pixel.y - p.plot_y < p.plot_height) {
+            uint column = min(uint((float(x-p.plot_x)+0.5)*float(p.width)/float(p.plot_width)), p.width-1);
+            // Positive slice-v points upward on screen. Row zero is at the bottom.
+            uint row = p.height-1-min(uint((float(pixel.y-p.plot_y)+0.5)*float(p.height)/float(p.plot_height)), p.height-1);
+            rgb = color(values[pane*p.width*p.height + row*p.width + column]);
+        }
+        if (p.bar_height != 0 && x >= p.plot_x && x-p.plot_x < p.plot_width &&
+            pixel.y >= p.bar_y && pixel.y-p.bar_y < p.bar_height) {
+            rgb = color((float(x-p.plot_x)+0.5)/float(p.plot_width));
+        }
+        if (size.y >= 100 && pane_width >= 64) {
+            ivec2 local = ivec2(x, pixel.y);
+            int title_x = (int(pane_width)-23*int(p.font_scale))/2;
+            bool fp64 = pane == 1 || p.primary_fp64 != 0;
+            for (uint character = 0; character < 4; ++character) {
+                uint symbol = character == 0 ? 0u : character == 1 ? 1u : character == 2 ? (fp64 ? 4u : 2u) : (fp64 ? 5u : 3u);
+                if (glyph(local, ivec2(title_x+int(character*6*p.font_scale), 7), symbol)) rgb = vec3(0.92);
+            }
+            int labels_y = int(p.bar_y+p.bar_height+4);
+            if (glyph(local, ivec2(p.plot_x, labels_y), 6) ||
+                glyph(local, ivec2(int(p.plot_x+p.plot_width)-5*int(p.font_scale), labels_y), 7)) rgb = vec3(0.92);
+        }
+    }
+    imageStore(output_image, ivec2(pixel), vec4(rgb, 1));
+}
