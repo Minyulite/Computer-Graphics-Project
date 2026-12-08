@@ -1,0 +1,120 @@
+case,queries,method,eligible,MAE,max abs err,class. agree,patch,retried,fallback,target,ref vs saved (max)
+01-typical,samples,brute_force,240/240,2.65e-08,7.58e-08,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+01-typical,samples,paper_robust,240/240,3.81e-17,2.22e-16,100.00%,0.83%,0.00%,0.00%,pass,2.2e-16 (ok)
+01-typical,slice64x36,brute_force,2263/2304,1.95e-08,1.79e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical,slice64x36,paper_robust,2263/2304,3.48e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical,samples,ray_retry,240/240,3.81e-17,2.22e-16,100.00%,0.00%,0.83%,0.00%,pass,2.2e-16 (ok)
+01-typical,slice64x36,ray_retry,2263/2304,3.48e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/scale-100k,samples,brute_force,240/240,4.11e-08,1.79e-07,100.00%,0.00%,0.00%,0.00%,pass,2.3e-16 (ok)
+01-typical/scale-100k,samples,paper_robust,240/240,7.92e-17,2.32e-16,100.00%,0.83%,0.00%,0.00%,pass,2.3e-16 (ok)
+01-typical/scale-100k,slice64x36,brute_force,2266/2304,3.55e-08,1.79e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/scale-100k,slice64x36,paper_robust,2266/2304,6.49e-17,2.77e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/scale-100k,samples,ray_retry,240/240,7.92e-17,2.32e-16,100.00%,0.00%,0.83%,0.00%,pass,2.3e-16 (ok)
+01-typical/scale-100k,slice64x36,ray_retry,2266/2304,6.49e-17,2.77e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/scale-1m,samples,brute_force,240/240,1.13e-07,6.17e-07,100.00%,0.00%,0.00%,0.00%,pass,9.5e-16 (ok)
+01-typical/scale-1m,samples,paper_robust,240/240,2.25e-16,9.51e-16,100.00%,0.83%,0.00%,0.00%,pass,9.5e-16 (ok)
+01-typical/scale-1m,slice64x36,brute_force,2265/2304,9.85e-08,5.36e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/scale-1m,slice64x36,paper_robust,2265/2304,1.81e-16,8.88e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/scale-1m,samples,ray_retry,240/240,2.25e-16,9.51e-16,100.00%,0.00%,0.83%,0.00%,pass,9.5e-16 (ok)
+01-typical/scale-100k,slice16x9,brute_force,144/144,3.51e-08,1.79e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/scale-100k,slice16x9,paper_robust,144/144,7.38e-17,2.31e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/scale-100k,slice16x9,ray_retry,144/144,7.38e-17,2.31e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/scale-1m,slice16x9,brute_force,144/144,9.05e-08,2.97e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/scale-1m,slice16x9,paper_robust,144/144,1.73e-16,6.66e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/scale-1m,slice16x9,ray_retry,144/144,1.73e-16,6.66e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/small-hole,samples,brute_force,2263/2263,2.60e-08,1.97e-07,100.00%,0.00%,0.00%,0.00%,pass,3.3e-16 (ok)
+01-typical/small-hole,samples,paper_robust,2263/2263,7.70e-09,1.13e-07,100.00%,0.00%,0.00%,0.00%,pass,3.3e-16 (ok)
+01-typical/small-hole,slice64x36,brute_force,2263/2304,2.60e-08,1.97e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/small-hole,slice64x36,paper_robust,2263/2304,7.70e-09,1.13e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+01-typical/small-hole,samples,ray_retry,2263/2263,7.70e-09,1.13e-07,100.00%,0.00%,0.00%,0.00%,pass,3.3e-16 (ok)
+01-typical/small-hole,slice64x36,ray_retry,2263/2304,7.70e-09,1.13e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex,samples,paper_robust,1000/1000,2.39e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex,samples,ray_retry,1000/1000,2.39e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex,slice64x36,paper_robust,2304/2304,2.31e-17,2.22e-16,100.00%,28.12%,0.00%,0.00%,pass,-
+02-edge-vertex,slice64x36,ray_retry,2304/2304,2.31e-17,2.22e-16,100.00%,0.00%,28.12%,0.00%,pass,-
+02-edge-vertex,samples,brute_force,1000/1000,1.38e-08,6.88e-08,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex,slice64x36,brute_force,2304/2304,1.41e-08,6.33e-08,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/aligned-slice-64x36,samples,paper_robust,2304/2304,2.31e-17,2.22e-16,100.00%,28.12%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/aligned-slice-64x36,samples,ray_retry,2304/2304,2.31e-17,2.22e-16,100.00%,0.00%,28.12%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/aligned-slice-64x36,slice64x36,paper_robust,2304/2304,2.31e-17,2.22e-16,100.00%,28.12%,0.00%,0.00%,pass,-
+02-edge-vertex/aligned-slice-64x36,slice64x36,ray_retry,2304/2304,2.31e-17,2.22e-16,100.00%,0.00%,28.12%,0.00%,pass,-
+02-edge-vertex/aligned-slice-64x36,samples,brute_force,2304/2304,1.41e-08,6.33e-08,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/aligned-slice-64x36,slice64x36,brute_force,2304/2304,1.41e-08,6.33e-08,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/offset-1e-03,samples,paper_robust,1000/1000,2.39e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/offset-1e-03,samples,ray_retry,1000/1000,2.39e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/offset-1e-03,slice64x36,paper_robust,2304/2304,2.33e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/offset-1e-03,slice64x36,ray_retry,2304/2304,2.33e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/offset-1e-03,samples,brute_force,1000/1000,1.38e-08,6.88e-08,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/offset-1e-03,slice64x36,brute_force,2304/2304,1.39e-08,5.96e-08,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/offset-1e-04,samples,paper_robust,1000/1000,2.39e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/offset-1e-04,samples,ray_retry,1000/1000,2.39e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/offset-1e-04,slice64x36,paper_robust,2304/2304,2.38e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/offset-1e-04,slice64x36,ray_retry,2304/2304,2.38e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/offset-1e-04,samples,brute_force,1000/1000,1.38e-08,6.88e-08,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/offset-1e-04,slice64x36,brute_force,2304/2304,1.38e-08,5.96e-08,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/offset-1e-05,samples,paper_robust,1000/1000,2.39e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/offset-1e-05,samples,ray_retry,1000/1000,2.39e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/offset-1e-05,slice64x36,paper_robust,2304/2304,2.43e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/offset-1e-05,slice64x36,ray_retry,2304/2304,2.43e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/offset-1e-05,samples,brute_force,1000/1000,1.38e-08,6.88e-08,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/offset-1e-05,slice64x36,brute_force,2304/2304,1.39e-08,5.96e-08,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/offset-1e-06,samples,paper_robust,1000/1000,2.39e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/offset-1e-06,samples,ray_retry,1000/1000,2.39e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/offset-1e-06,slice64x36,paper_robust,2304/2304,2.31e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/offset-1e-06,slice64x36,ray_retry,2304/2304,2.31e-17,2.22e-16,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/offset-1e-06,samples,brute_force,1000/1000,1.38e-08,6.88e-08,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+02-edge-vertex/offset-1e-06,slice64x36,brute_force,2304/2304,1.40e-08,7.35e-08,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/scale-131k,samples,paper_robust,1000/1000,9.20e-17,4.02e-16,100.00%,0.00%,0.00%,0.00%,pass,4.0e-16 (ok)
+02-edge-vertex/scale-131k,samples,ray_retry,1000/1000,9.20e-17,4.02e-16,100.00%,0.00%,0.00%,0.00%,pass,4.0e-16 (ok)
+02-edge-vertex/scale-131k,slice16x9,paper_robust,144/144,9.11e-17,3.18e-16,100.00%,30.56%,0.00%,0.00%,pass,-
+02-edge-vertex/scale-131k,slice16x9,ray_retry,144/144,9.11e-17,3.18e-16,100.00%,0.00%,30.56%,0.00%,pass,-
+02-edge-vertex/scale-131k,samples,brute_force,1000/1000,4.86e-08,2.60e-07,100.00%,0.00%,0.00%,0.00%,pass,4.0e-16 (ok)
+02-edge-vertex/scale-131k,slice16x9,brute_force,144/144,4.42e-08,1.79e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+02-edge-vertex/scale-2m,samples,paper_robust,1000/1000,3.56e-16,1.48e-15,100.00%,0.00%,0.00%,0.00%,pass,1.5e-15 (ok)
+02-edge-vertex/scale-2m,samples,ray_retry,1000/1000,3.56e-16,1.48e-15,100.00%,0.00%,0.00%,0.00%,pass,1.5e-15 (ok)
+02-edge-vertex/scale-2m,slice16x9,paper_robust,144/144,3.35e-16,1.34e-15,100.00%,30.56%,0.00%,0.00%,pass,-
+02-edge-vertex/scale-2m,slice16x9,ray_retry,144/144,3.35e-16,1.34e-15,100.00%,0.00%,30.56%,0.00%,pass,-
+02-edge-vertex/scale-2m,samples,brute_force,1000/1000,2.09e-07,9.01e-07,100.00%,0.00%,0.00%,0.00%,pass,1.5e-15 (ok)
+02-edge-vertex/scale-2m,slice16x9,brute_force,144/144,1.72e-07,7.50e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary,samples,brute_force,240/240,2.65e-08,7.58e-08,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary,samples,ray_retry,240/240,2.16e-08,1.79e-07,100.00%,0.00%,0.83%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary,slice64x36,brute_force,2263/2304,1.95e-08,1.79e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary,slice64x36,ray_retry,2263/2304,2.92e-08,2.38e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary,samples,paper_robust,240/240,2.16e-08,1.79e-07,100.00%,0.83%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary,slice64x36,paper_robust,2263/2304,2.92e-08,2.38e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/soup-shrink-0.7,samples,brute_force,2277/2277,1.90e-08,1.08e-07,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/soup-shrink-0.7,samples,ray_retry,2277/2277,6.79e-08,5.58e-07,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/soup-shrink-0.7,slice64x36,brute_force,2277/2304,1.90e-08,1.08e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/soup-shrink-0.7,slice64x36,ray_retry,2277/2304,6.79e-08,5.58e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/soup-shrink-0.7,samples,paper_robust,2277/2277,6.79e-08,5.58e-07,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/soup-shrink-0.7,slice64x36,paper_robust,2277/2304,6.79e-08,5.58e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/soup-shrink-0.9,samples,brute_force,2263/2263,2.45e-08,1.43e-07,100.00%,0.00%,0.00%,0.00%,pass,3.3e-16 (ok)
+03-high-boundary/soup-shrink-0.9,samples,ray_retry,2263/2263,7.89e-08,6.38e-07,100.00%,0.00%,0.00%,0.00%,pass,3.3e-16 (ok)
+03-high-boundary/soup-shrink-0.9,slice64x36,brute_force,2263/2304,2.45e-08,1.43e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/soup-shrink-0.9,slice64x36,ray_retry,2263/2304,7.89e-08,6.38e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/soup-shrink-0.9,samples,paper_robust,2263/2263,7.89e-08,6.38e-07,100.00%,0.00%,0.00%,0.00%,pass,3.3e-16 (ok)
+03-high-boundary/soup-shrink-0.9,slice64x36,paper_robust,2263/2304,7.89e-08,6.38e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/unweld-r0.001,samples,brute_force,240/240,2.65e-08,7.58e-08,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/unweld-r0.001,samples,ray_retry,240/240,4.70e-11,1.19e-09,100.00%,0.00%,0.83%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/unweld-r0.001,slice64x36,brute_force,2263/2304,1.95e-08,1.79e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/unweld-r0.001,slice64x36,ray_retry,2263/2304,1.05e-10,2.52e-09,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/unweld-r0.001,samples,paper_robust,240/240,4.70e-11,1.19e-09,100.00%,0.83%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/unweld-r0.001,slice64x36,paper_robust,2263/2304,1.05e-10,2.52e-09,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/unweld-r0.01,samples,brute_force,240/240,2.65e-08,7.58e-08,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/unweld-r0.01,samples,ray_retry,240/240,2.91e-10,5.93e-09,100.00%,0.00%,0.83%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/unweld-r0.01,slice64x36,brute_force,2263/2304,1.95e-08,1.79e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/unweld-r0.01,slice64x36,ray_retry,2263/2304,7.84e-10,5.96e-08,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/unweld-r0.01,samples,paper_robust,240/240,2.91e-10,5.93e-09,100.00%,0.83%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/unweld-r0.01,slice64x36,paper_robust,2263/2304,7.84e-10,5.96e-08,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/unweld-r0.1,samples,brute_force,240/240,2.65e-08,7.58e-08,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/unweld-r0.1,samples,ray_retry,240/240,1.24e-09,5.96e-08,100.00%,0.00%,0.83%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/unweld-r0.1,slice64x36,brute_force,2263/2304,1.95e-08,1.79e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/unweld-r0.1,slice64x36,ray_retry,2263/2304,3.16e-09,7.11e-08,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/unweld-r0.1,samples,paper_robust,240/240,1.24e-09,5.96e-08,100.00%,0.83%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/unweld-r0.1,slice64x36,paper_robust,2263/2304,3.16e-09,7.11e-08,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/unweld-r1.0,samples,brute_force,240/240,2.65e-08,7.58e-08,100.00%,0.00%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/unweld-r1.0,samples,ray_retry,240/240,1.03e-08,1.19e-07,100.00%,0.00%,0.83%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/unweld-r1.0,slice64x36,brute_force,2263/2304,1.95e-08,1.79e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/unweld-r1.0,slice64x36,ray_retry,2263/2304,1.44e-08,1.33e-07,100.00%,0.00%,0.00%,0.00%,pass,-
+03-high-boundary/unweld-r1.0,samples,paper_robust,240/240,1.08e-08,1.19e-07,100.00%,0.83%,0.00%,0.00%,pass,2.2e-16 (ok)
+03-high-boundary/unweld-r1.0,slice64x36,paper_robust,2263/2304,1.44e-08,1.33e-07,100.00%,0.00%,0.00%,0.00%,pass,-

@@ -175,6 +175,10 @@ raw as well as filtered counts. A passing eligible set must be nonempty,
 entirely finite, meet the MAE limit and satisfy classification agreement using
 the strict rule $w>0.5$. Saved CPU expectations also check the FP64 reference.
 Finite-only error means cannot override an invalid eligible sample.
+The four scaling variants (100K to 2M faces) use every saved sample but a
+reduced $16\times9$ slice grid, because exhaustive FP64 distance and reference
+passes take minutes per method on the largest meshes; the tube variants also retain
+$64\times36$ slices from the first pass. All other slices use $64\times36$ or more.
 
 The headless benchmark performs no reference, exclusion or downsampling.
 Evaluators and buffers persist through one warmup and five measured runs
@@ -220,8 +224,17 @@ For the typical mesh, the corrected methods use \TypicalRobust\ and
 conditions. On the aligned octahedron, retries use \AlignedRetry\ ms and patch
 correction uses \AlignedRobust\ ms. The latter exposes the cost of constructing
 many local patches, rather than invalidating the accuracy of the method.
+Both corrected methods produce identical value fingerprints at native
+resolution in all three cases, so the difference between them is cost alone.
 The measured maximum tracked native corrected-method overhead is
 \NativeMemory\ MB, below 256 MB within the stated tracking scope.
+
+Case 03 confirms the expected limitation at native resolution. With
+$\lvert B\rvert/\lvert F\rvert=3$, retries take 9,079 ms against 8,987 ms
+for direct summation (0.99$\times$), patch correction 10,854 ms, and the
+uncorrected crossing-plus-cone formula 19,718 ms. Boundary-cone work exceeds
+the triangle loop it was meant to avoid, so neither ray-based method should be
+selected for such soups without a boundary-complexity check.
 
 Host work remains significant: the typical method wall times are
 \TypicalRobustWall/\TypicalRetryWall\ ms. Dense query packing, diagnostics,
@@ -282,7 +295,11 @@ on the GPU, reduce diagnostic readback, and evaluate additional hardware.
 The repository supplies a one-command Windows build, deterministic testcase
 generation, 52 CPU/GPU tests, a budgeted experiment runner, machine-readable
 metrics, original figures, source hashes, the linked viewer and presentation
-materials. The final run identifier is \texttt{\RunIdentifier}. Original
+materials. The final run identifier is \texttt{\RunIdentifier}. Its metadata
+names commit \texttt{831e0f2} with uncommitted changes because it started
+before the final commit; the recorded SHA-256 of every source and shader file
+matches commit \texttt{4632d06}, and one Release binary hash covers every
+resumed segment. Original
 full-resolution observations and before/after CSV checks are retained in the
 evidence archive. The report's complete CSV tables and selected raw JSON files
 are committed alongside the source; large generated meshes and full raw runs

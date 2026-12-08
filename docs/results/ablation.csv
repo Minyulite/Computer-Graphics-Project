@@ -1,0 +1,19 @@
+case,resolution,method,excluded,MAE,max abs err,class. agree,patch / retried
+01-typical,64x36,brute_force,41/2304,1.95e-08,1.79e-07,100.00%,0.00%
+01-typical,64x36,paper_robust,41/2304,3.48e-17,2.22e-16,100.00%,0.00%
+01-typical,128x72,brute_force,102/9216,2.03e-08,1.79e-07,100.00%,0.00%
+01-typical,128x72,paper_robust,102/9216,3.48e-17,5.39e-16,100.00%,0.00%
+01-typical,256x144,brute_force,468/36864,2.03e-08,2.98e-07,100.00%,0.00%
+01-typical,256x144,paper_robust,468/36864,3.40e-17,6.66e-16,100.00%,0.00%
+02-edge-vertex,64x36,paper_robust,0/2304,2.31e-17,2.22e-16,100.00%,28.12%
+02-edge-vertex,64x36,ray_retry,0/2304,2.31e-17,2.22e-16,100.00%,28.12%
+02-edge-vertex,128x72,paper_robust,17/9216,2.50e-17,3.33e-16,100.00%,26.80%
+02-edge-vertex,128x72,ray_retry,17/9216,2.50e-17,3.33e-16,100.00%,26.80%
+02-edge-vertex,256x144,paper_robust,34/36864,2.35e-17,4.44e-16,100.00%,26.77%
+02-edge-vertex,256x144,ray_retry,34/36864,2.35e-17,4.44e-16,100.00%,26.77%
+03-high-boundary,64x36,brute_force,41/2304,1.95e-08,1.79e-07,100.00%,0.00%
+03-high-boundary,64x36,ray_retry,41/2304,2.92e-08,2.38e-07,100.00%,0.00%
+03-high-boundary,128x72,brute_force,102/9216,2.03e-08,1.79e-07,100.00%,0.00%
+03-high-boundary,128x72,ray_retry,102/9216,2.99e-08,2.94e-07,100.00%,0.00%
+03-high-boundary,256x144,brute_force,468/36864,2.03e-08,2.98e-07,100.00%,0.00%
+03-high-boundary,256x144,ray_retry,468/36864,3.04e-08,3.60e-07,100.00%,0.00%

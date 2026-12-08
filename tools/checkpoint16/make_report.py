@@ -303,7 +303,7 @@ def performance_section(out: Path) -> list[str]:
             continue
         fig, ax = plt.subplots(figsize=(5.2, 3.4), constrained_layout=True)
         line_plot(ax, series, xlabel, "GPU compute ms (64 x 36)",logx=key!="boundary")
-        if key=="boundary": ax.set_xscale("symlog",linthresh=1)
+        if key=="boundary": ax.set_xscale("symlog",linthresh=1); ax.set_xlim(left=0)  # counts are never negative
         ax.set_title(label, color=TEXT); ax.legend(frameon=False, fontsize=8)
         name = f"sweep_{prefix}.png"
         fig.savefig(figures / name); plt.close(fig)

@@ -87,18 +87,21 @@ def main():
     fig.colorbar(im,ax=axes,shrink=.65,label='winding number (fixed scale)')
     fig.savefig(assets/'three-comparisons.png',dpi=180); plt.close(fig)
 
-    before=[]; after=[]; labels=[]
-    for case,file in [(BASES[0],'typical-1080p.json'),(BASES[1],'aligned-1080p.json')]:
-        p=ROOT/'results/audit-20261208'/file
-        if not p.exists(): raise RuntimeError('Before-optimization evidence is missing; do not invent baseline numbers.')
-        d=mr.read_json(p); shutil.copy2(p,evidence/('before-'+file))
-        for m in d['methods']:
-            labels.append(case[:2]+' '+LABEL[m['method']]); before.append(m['gpu_compute_ms']['mean'])
-            after.append(native[(case,m['method'])]['gpu_compute_ms']['mean'])
-    x=np.arange(len(labels)); fig,ax=plt.subplots(figsize=(9,3.7),constrained_layout=True)
-    ax.bar(x-.18,before,.36,color='#8d99ae',label='Before (3 measured runs)'); ax.bar(x+.18,after,.36,color='#00a896',label='Optimized (see run count)')
-    ax.axhline(16.6,color='#cb4444',linestyle='--',label='16.6 ms target'); ax.set_yscale('log'); ax.set_ylabel('GPU compute ms, 1920 x 1080')
-    ax.set_xticks(x,labels,rotation=12); ax.legend(fontsize=8); fig.savefig(assets/'optimization.png',dpi=180); plt.close(fig)
+    # Before/after figure only from the saved audit JSON; never from remembered numbers.
+    audit=[(BASES[0],ROOT/'results/audit-20261208/typical-1080p.json'),(BASES[1],ROOT/'results/audit-20261208/aligned-1080p.json')]
+    if all(p.exists() for _,p in audit):
+        before=[]; after=[]; labels=[]
+        for case,p in audit:
+            d=mr.read_json(p); shutil.copy2(p,evidence/('before-'+p.name))
+            for m in d['methods']:
+                labels.append(case[:2]+' '+LABEL[m['method']]); before.append(m['gpu_compute_ms']['mean'])
+                after.append(native[(case,m['method'])]['gpu_compute_ms']['mean'])
+        x=np.arange(len(labels)); fig,ax=plt.subplots(figsize=(9,3.7),constrained_layout=True)
+        ax.bar(x-.18,before,.36,color='#8d99ae',label='Before (3 measured runs)'); ax.bar(x+.18,after,.36,color='#00a896',label='Optimized (see run count)')
+        ax.axhline(16.6,color='#cb4444',linestyle='--',label='16.6 ms target'); ax.set_yscale('log'); ax.set_ylabel('GPU compute ms, 1920 x 1080')
+        ax.set_xticks(x,labels,rotation=12); ax.legend(fontsize=8); fig.savefig(assets/'optimization.png',dpi=180); plt.close(fig)
+    else:
+        print('Skipping optimization.png: results/audit-20261208 before-optimization JSON is not on this machine.')
 
     def gpu(c,m): return native[(c,m)]['gpu_compute_ms']['mean']
     def wall(c,m): return native[(c,m)]['run_wall_ms']['mean']
@@ -114,15 +117,14 @@ def main():
     for case in BASES:
         for method in ['brute_force','paper_robust','ray_retry']:
             r=next(r for r in accuracy if r['case']==case and r['source']=='slice64x36' and r['method']==method)
-            lines.append(f"{tex(case)} & {LABEL[method]} & {r['eligible']}/{r['queries']} & {r['mae']:.2e} & {r['max']:.2e} & {100*r['agreement']:.4f}\\% \\")
+            lines.append(f"{tex(case)} & {LABEL[method]} & {r['eligible']}/{r['queries']} & {r['mae']:.2e} & {r['max']:.2e} & {100*r['agreement']:.4f}\\% \\\\")
     lines += [r'\bottomrule\end{tabular}\end{table*}',r'\begin{table*}[t]\centering\small',
-              r'\caption{Measured GPU compute and whole-run wall times. Native rows evaluate every pixel; case03 shows the 64$\times$36 limitation study. Memory is isolated tracked device-local overhead excluding original mesh.}\label{tab:performance}',
-              r'\begin{tabular}{llrrrrr}\toprule Case/grid & Method & GPU ms & Wall ms & Overhead MB & Runs & Raw invalid \\\midrule']
+              r'\caption{Measured GPU compute and whole-run wall times at $1920\times1080$; every pixel is evaluated, with no surface exclusion. Memory is isolated tracked device-local overhead excluding the original mesh. Raw invalid counts include on-surface queries.}\label{tab:performance}',
+              r'\begin{tabular}{llrrrrr}\toprule Case & Method & GPU ms & Wall ms & Overhead MB & Runs & Raw invalid \\\midrule']
     for case in BASES:
-        resolution=(64,36) if case==BASES[2] else (1920,1080)
         for method in ['brute_force','paper_base','paper_robust','ray_retry']:
-            m=measured(case,method,resolution)
-            lines.append(f"{case[:2]} / {resolution[0]}x{resolution[1]} & {LABEL[method]} & {m['gpu_compute_ms']['mean']:.2f} & {m['run_wall_ms']['mean']:.1f} & {m['isolated_memory']['device_local_peak_overhead_excluding_input_mesh_bytes']/1e6:.2f} & {len(m['samples'])} & {m['samples'][0]['work']['invalid']} \\")
+            m=measured(case,method)
+            lines.append(f"{case[:2]} & {LABEL[method]} & {m['gpu_compute_ms']['mean']:.2f} & {m['run_wall_ms']['mean']:.1f} & {m['isolated_memory']['device_local_peak_overhead_excluding_input_mesh_bytes']/1e6:.2f} & {len(m['samples'])} & {m['samples'][0]['work']['invalid']} \\\\")
     lines += [r'\bottomrule\end{tabular}\end{table*}']
     (report/'tables.tex').write_text('\n'.join(lines)+'\n')
     shutil.copy2(run/'results.md',evidence/'full-results.md')
