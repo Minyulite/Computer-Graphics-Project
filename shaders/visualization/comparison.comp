@@ -34,10 +34,12 @@ const uint mesh_title[4]=uint[](77,69,83,72);
 const uint brute_title[5]=uint[](66,82,85,84,69);
 const uint robust_title[6]=uint[](82,79,66,85,83,84);
 const uint retry_title[5]=uint[](82,69,84,82,89);
+const uint base_title[4]=uint[](66,65,83,69);
 const uint error_title[8]=uint[](65,66,83,32,68,73,70,70);
-uint title_length(uint id) { return id==0 ? 4u : id==2 ? 6u : id==4 ? 8u : 5u; }
+uint title_length(uint id) { return id==0 || id==4 ? 4u : id==2 ? 6u : id==5 ? 8u : 5u; }
 uint title_code(uint id,uint character) {
-    return id==0 ? mesh_title[character] : id==1 ? brute_title[character] : id==2 ? robust_title[character] : id==3 ? retry_title[character] : error_title[character];
+    return id==0 ? mesh_title[character] : id==1 ? brute_title[character] : id==2 ? robust_title[character] :
+        id==3 ? retry_title[character] : id==4 ? base_title[character] : error_title[character];
 }
 bool title_pixel(ivec2 pixel,ivec2 origin,uint id) {
     ivec2 d=pixel-origin; uint scale=v.meta.z;
@@ -119,7 +121,7 @@ void main() {
         }
     }
     if (size.y>=200 && size.x>=320) for (uint i=0;i<4;++i) {
-        uint id=i==0 ? 0u : i==3 ? 4u : v.meta[i-1]+1;
+        uint id=i==0 ? 0u : i==3 ? 5u : v.meta[i-1]+1;
         uvec4 card=v.cards[i];
         ivec2 origin=ivec2(int(card.x)+(int(card.z)-int((title_length(id)*6-1)*v.meta.z))/2,int(card.y)+3);
         if (title_pixel(ivec2(pixel),origin,id)) color=vec3(.92);

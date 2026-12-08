@@ -15,13 +15,33 @@ cmake --build --preset debug
 
 For Release, build with `cmake --build --preset release` and use
 `build/msvc/bin/Release/winding_lab.exe`. It defaults to validation disabled.
-The manifest chooses the method pair:
+By default, the manifest chooses the method pair:
 
 | Testcase family | First method | Second method |
 | --- | --- | --- |
 | `01-typical` | brute_force | paper_robust |
 | `02-edge-vertex` | paper_robust | ray_retry |
 | `03-high-boundary` | brute_force | ray_retry |
+
+To compare the uncorrected method with the paper's correction, select a pair
+for this viewer session using **`--methods A B`**:
+
+```powershell
+.\build\msvc\bin\Debug\winding_lab.exe --viewer --methods paper_base paper_robust --case testcases/02-edge-vertex/case.json --resolution 64 36
+```
+
+Replace `paper_robust` with `ray_retry` to compare the uncorrected method with
+the retry extension. Any two distinct names from `brute_force`, `paper_base`,
+`paper_robust`, and `ray_retry` can be selected, in either order. The option is
+viewer-only; it does not edit the manifest or alter the formal `--evaluate`
+pair. Without it, the original manifest pair is used.
+
+The uncorrected panel is labelled **BASE**. It uses the current stable FP32
+cone arithmetic, but applies no local robustness correction or retries. Thus
+this comparison isolates robustness behavior, without restoring checkpoint 9's
+older precision problem. `ROBUST` applies local correction; `RETRY` uses bounded
+direction changes. Correct, unambiguous queries can look identical across all
+three methods. Non-finite BASE queries and their differences remain magenta.
 
 The initial view is the manifest's original slice. Resolution changes preserve
 its physical extent. Start with small grids: paired evaluation includes two
@@ -96,7 +116,8 @@ query_index,x,y,z,METHOD_A_w,METHOD_B_w,abs_difference,METHOD_A_flags,METHOD_B_f
 
 Positions and numerical values retain double output formatting, with winding
 precision determined by the underlying FP32 methods. Existing robust/retry
-flag definitions apply in their respective columns; brute-force flags are 0.
+flag definitions apply in their respective columns, including base `paper_flags`
+when selected; brute-force flags are 0. Names/order follow the selected pair.
 Non-finite values remain `nan`/`inf`. The other method/evaluation CSV schemas
 remain unchanged.
 
@@ -141,9 +162,21 @@ different costs; printed winding batch times are not end-to-end frame times.
 See [PROGRESS.md](PROGRESS.md) for verification and remaining work. Testcase
 inputs and the winding algorithms are unchanged.
 
-Verified on 2026-12-08 on the RTX 3050 Ti Laptop GPU: Debug/Release builds and
-all 46 enabled CTests passed with zero validation errors/warnings in successful
+At checkpoint 14 delivery on 2026-12-08 on the RTX 3050 Ti Laptop GPU,
+Debug/Release builds and all 46 then-enabled CTests passed with zero validation errors/warnings in successful
 GPU checks. Four actual initial/final slice exports agree with analytic values
 and are byte-identical between configurations. Three additional viewer runs
 match evaluation exports exactly. GPU captures were visually inspected, and
 comparison SPIR-V validates for Vulkan 1.3 without Float64 capability.
+
+The method-override follow-up adds an off-surface octant-triangle regression:
+BASE returns NaN for a +X singular cone, while ROBUST and RETRY return the
+analytic value `1/8`. Tests exercise both corrected choices, reversed ordering,
+preserved flags/invalid differences, and an unchanged manifest. Fixtures live
+under `build/msvc/tests/comparison-base/`, not in the repository testcase data.
+All six comparison checks pass in Debug and Release after this follow-up, with
+zero Vulkan validation errors/warnings. Twenty invalid CLI combinations are
+rejected. The advertised 64 x 36 octahedron command was checked separately:
+its 2,304 BASE/ROBUST values match, and the corrected values match the analytic
+answer. Six singular-query exports preserve BASE NaNs and corrected `1/8`
+values, including both pair orders; the regression capture was inspected.

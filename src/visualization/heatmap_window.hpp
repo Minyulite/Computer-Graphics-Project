@@ -20,7 +20,7 @@ struct HeatmapData {
     bool paper_robust = false;
     bool ray_retry = false;
     std::shared_ptr<const ComparisonGeometry> geometry; // Enables 3D + two methods + absolute difference.
-    std::array<std::uint32_t,2> methods{0,1}; // 0 brute force, 1 robust, 2 retry.
+    std::array<std::uint32_t,2> methods{0,1}; // 0 brute force, 1 robust, 2 retry, 3 uncorrected base.
     float error_max=1e-4f;
     double displayed_offset=0;
     // Released before the window's Vulkan context, after renderer teardown.

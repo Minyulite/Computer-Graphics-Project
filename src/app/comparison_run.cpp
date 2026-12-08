@@ -14,10 +14,12 @@ WindingMethod method(const std::string& name) {
     if (name=="brute_force") return WindingMethod::brute_force;
     if (name=="paper_robust") return WindingMethod::paper_robust;
     if (name=="ray_retry") return WindingMethod::ray_retry;
-    throw std::runtime_error("Comparison viewer requires a research method pair.");
+    if (name=="paper_base") return WindingMethod::paper_base;
+    throw std::runtime_error("Unknown comparison viewer method.");
 }
-std::uint32_t label(WindingMethod m) { return m==WindingMethod::brute_force ? 0 : m==WindingMethod::paper_robust ? 1 : 2; }
+std::uint32_t label(WindingMethod m) { return m==WindingMethod::brute_force ? 0 : m==WindingMethod::paper_robust ? 1 : m==WindingMethod::ray_retry ? 2 : 3; }
 struct Evaluators {
+    std::unique_ptr<PaperEvaluator> base;
     std::unique_ptr<PaperRobustEvaluator> robust;
     std::unique_ptr<RayRetryEvaluator> retry;
 };
@@ -25,12 +27,15 @@ double difference(double a,double b) {
     return std::isfinite(a) && std::isfinite(b) ? std::abs(a-b) : std::numeric_limits<double>::quiet_NaN();
 }
 std::uint32_t flags(const WindingRunResult& r,std::size_t i) {
-    return !r.robust_diagnostics.empty() ? r.robust_diagnostics[i].flags : !r.retry_diagnostics.empty() ? r.retry_diagnostics[i].flags : 0;
+    return !r.robust_diagnostics.empty() ? r.robust_diagnostics[i].flags : !r.retry_diagnostics.empty() ? r.retry_diagnostics[i].flags :
+        !r.paper_diagnostics.empty() ? r.paper_diagnostics[i].flags : 0;
 }
 }
 void run_comparison_viewer(ContextOptions options,ValidationMessages& messages,const TestCase& testcase,const Mesh& mesh,
-    const std::filesystem::path& shaders,const WindingRunOptions& calculation,const GradientOptions& window,bool slider_test,float error_max) {
-    const std::array<WindingMethod,2> methods{method(testcase.comparison[0]),method(testcase.comparison[1])};
+    const std::filesystem::path& shaders,const WindingRunOptions& calculation,const GradientOptions& window,bool slider_test,float error_max,
+    const std::optional<std::array<std::string,2>>& selected_methods) {
+    const auto names=selected_methods.value_or(testcase.comparison);
+    const std::array<WindingMethod,2> methods{method(names[0]),method(names[1])};
     if (methods[0]==methods[1]) throw std::runtime_error("Comparison viewer requires distinct methods.");
     const auto motion=slice_motion(testcase.slice,mesh);
     InteractiveHeatmap live; live.minimum=motion.minimum; live.maximum=motion.maximum; live.exercise_slider=slider_test;
@@ -53,6 +58,10 @@ void run_comparison_viewer(ContextOptions options,ValidationMessages& messages,c
             if (!pump()) throw BruteForceCancelled();
             auto run=calculation; run.method=methods[i]; run.slice=true; run.precision=Precision::fp32;
             run.compare_fp64=false; run.output.reset(); run.quiet=true; run.keep_going=pump;
+            if (run.method==WindingMethod::paper_base) {
+                if (!owner->base) owner->base=std::make_unique<PaperEvaluator>(context,mesh,shaders/"paper_base.comp.spv");
+                run.paper_evaluator=owner->base.get();
+            }
             if (run.method==WindingMethod::paper_robust) {
                 if (!owner->robust) owner->robust=std::make_unique<PaperRobustEvaluator>(context,mesh,shaders/"paper_robust.comp.spv");
                 run.robust_evaluator=owner->robust.get();
@@ -74,10 +83,11 @@ void run_comparison_viewer(ContextOptions options,ValidationMessages& messages,c
     };
     live.on_display=[&](double offset) {
         displayed=std::move(candidate); candidate.reset();
-        std::cout<<"Comparison slice offset "<<offset<<": "<<count<<" shared queries; "<<testcase.comparison[0]<<" / "
-            <<testcase.comparison[1]<<" GPU winding "<<(*displayed)[0].primary.compute_ms<<" / "<<(*displayed)[1].primary.compute_ms<<" ms.\n";
+        std::cout<<"Comparison slice offset "<<offset<<": "<<count<<" shared queries; "<<names[0]<<" / "
+            <<names[1]<<" GPU winding "<<(*displayed)[0].primary.compute_ms<<" / "<<(*displayed)[1].primary.compute_ms<<" ms.\n";
     };
-    std::cout<<"\nComparison viewer: "<<testcase.comparison[0]<<" vs "<<testcase.comparison[1]<<"; raw absolute difference |A-B|, scale [0, "<<error_max<<"].\n"
+    std::cout<<"\nComparison viewer: "<<names[0]<<" vs "<<names[1]<<(selected_methods ? " (viewer override)" : " (manifest)")
+        <<"; raw absolute difference |A-B|, scale [0, "<<error_max<<"].\n"
         <<"Drag within MESH to orbit, wheel to zoom, C resets the camera. Bottom slider/arrows move the slice; R/Home resets it.\n"
         <<"The plane and all fields show the same completed slice; the slider thumb shows the requested slice.\n"
         <<"Blue = front-facing mesh, orange = back-facing; green = translucent plane; magenta = invalid field/difference.\n"
@@ -87,8 +97,8 @@ void run_comparison_viewer(ContextOptions options,ValidationMessages& messages,c
         if (calculation.output->has_parent_path()) std::filesystem::create_directories(calculation.output->parent_path());
         std::ofstream csv(*calculation.output);
         if (!csv) throw std::runtime_error("Cannot create comparison CSV.");
-        csv<<std::setprecision(17)<<"query_index,x,y,z,"<<testcase.comparison[0]<<"_w,"<<testcase.comparison[1]<<"_w,abs_difference,"
-            <<testcase.comparison[0]<<"_flags,"<<testcase.comparison[1]<<"_flags\n";
+        csv<<std::setprecision(17)<<"query_index,x,y,z,"<<names[0]<<"_w,"<<names[1]<<"_w,abs_difference,"
+            <<names[0]<<"_flags,"<<names[1]<<"_flags\n";
         const auto& a=(*displayed)[0]; const auto& b=(*displayed)[1];
         for (std::size_t i=0;i<a.queries.size();++i) {
             const auto& q=a.queries[i]; const auto x=a.primary.values[i],y=b.primary.values[i];

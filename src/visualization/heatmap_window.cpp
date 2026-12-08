@@ -26,7 +26,7 @@ void validate_heatmap(const HeatmapData& data) {
     if (data.ray_retry && (data.primary_fp64 || data.paper_base || data.paper_robust)) throw std::runtime_error("Ray-retry display requires its own FP32 primary field.");
     if (data.geometry && (data.comparison || data.primary_fp64 || data.paper_base || data.paper_robust || data.ray_retry ||
         !std::isnormal(data.error_max) || data.error_max<=0 || !std::isfinite(data.displayed_offset) ||
-        data.methods[0]>2 || data.methods[1]>2 || data.methods[0]==data.methods[1]))
+        data.methods[0]>3 || data.methods[1]>3 || data.methods[0]==data.methods[1]))
         throw std::runtime_error("Invalid research comparison field metadata.");
 }
 

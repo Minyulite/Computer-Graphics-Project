@@ -58,6 +58,7 @@ void print_help() {
                  "  --output PATH    Export numerical winding values as CSV.\n"
                  "  --heatmap        Compute a slice once, then display it in a Windows window.\n"
                  "  --viewer         Live 3D mesh/plane, manifest method pair and absolute-difference heatmap.\n"
+                 "  --methods A B    Override the viewer pair: brute_force, paper_base, paper_robust, ray_retry.\n"
                  "  --error-max X    Fixed positive difference scale for --viewer (default 0.0001).\n"
                  "  --interactive    Add a live FP32 slice-position slider to --heatmap.\n"
                  "  --slider-test    Exercise a live heatmap/viewer, stale cancellation and camera; requires --frames >= 8.\n"
@@ -107,6 +108,7 @@ int main(int argc, char** argv) {
         bool brute_force = false, precision_specified = false, heatmap = false;
         bool interactive = false, slider_test = false, viewer=false,error_specified=false;
         float error_max=1e-4f;
+        std::optional<std::array<std::string,2>> viewer_methods;
         bool ray_query_check = false, evaluation=false, evaluation_passed=true;
         bool paper_base=false, paper_robust=false, ray_retry=false, method_specified=false;
         winding::WindingRunOptions brute_options;
@@ -122,6 +124,18 @@ int main(int argc, char** argv) {
             if (argument == "--brute-force") { brute_force = true; continue; }
             if (argument == "--heatmap") { heatmap = true; continue; }
             if (argument == "--viewer") { viewer=true; continue; }
+            if (argument == "--methods") {
+                if (viewer_methods) throw std::runtime_error("Specify --methods only once.");
+                std::array<std::string,2> names;
+                for (auto& name:names) {
+                    if (++i==argc) throw std::runtime_error("--methods requires two method names.");
+                    name=argv[i];
+                    if (name!="brute_force" && name!="paper_base" && name!="paper_robust" && name!="ray_retry")
+                        throw std::runtime_error("--methods accepts brute_force, paper_base, paper_robust, or ray_retry.");
+                }
+                if (names[0]==names[1]) throw std::runtime_error("--methods requires two distinct methods.");
+                viewer_methods=std::move(names); continue;
+            }
             if (argument == "--error-max") {
                 if (++i==argc) throw std::runtime_error("--error-max requires a positive finite FP32 number.");
                 const std::string_view value(argv[i]);
@@ -225,6 +239,7 @@ int main(int argc, char** argv) {
             throw std::runtime_error("Unknown argument: " + std::string(argument) + ". Use --help for usage.");
         }
         if (elements && !compute_check) throw std::runtime_error("--elements requires --compute-check.");
+        if (viewer_methods && !viewer) throw std::runtime_error("--methods requires --viewer.");
         if (error_specified && !viewer) throw std::runtime_error("--error-max requires --viewer.");
         if (viewer && (precision_specified || brute_options.compare_fp64))
             throw std::runtime_error("--viewer uses the manifest's FP32 method pair; run --evaluate separately for FP64 accuracy.");
@@ -276,7 +291,7 @@ int main(int argc, char** argv) {
         if (gradient) {
             winding::run_gradient_window(options, messages, executable_directory(argv[0]) / "shaders/gradient.comp.spv", gradient_options);
         } else if (viewer) {
-            winding::run_comparison_viewer(options,messages,*testcase,*mesh,executable_directory(argv[0])/"shaders",brute_options,gradient_options,slider_test,error_max);
+            winding::run_comparison_viewer(options,messages,*testcase,*mesh,executable_directory(argv[0])/"shaders",brute_options,gradient_options,slider_test,error_max,viewer_methods);
         } else if (heatmap) {
             const auto shader_directory = executable_directory(argv[0]) / "shaders";
             winding::run_winding_heatmap(options, messages, *testcase, *mesh, expected, shader_directory,

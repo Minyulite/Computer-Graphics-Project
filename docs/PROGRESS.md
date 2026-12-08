@@ -26,10 +26,13 @@ Updated 2026-12-08 after checkpoint 14. Inspect Git status/history before resumi
   approved this exact title; its source, tests and documentation are committed
   together. Inspect Git history for its hash. Do not request approval again
   for checkpoints 9-13; future commit titles still require approval.
-- Checkpoint 14: `feat: add linked 3D winding comparison viewer`. The user
+- Checkpoint 14: `b55dcf7`, `feat: add linked 3D winding comparison viewer`. The user
   approved this exact title; source, tests and documentation are committed
   together. Inspect Git history for the hash. Do not request approval again
   for checkpoints 9-14; future commit titles still require approval.
+- Follow-up: `feat: allow uncorrected winding comparisons` is committed with
+  the user's approved exact title. Inspect history for the hash. Do not amend
+  the already delivered checkpoint 14 or request this title's approval again.
 - Separate local source snapshots preserve the earlier states:
   `results/checkpoint10/checkpoint9-source/` (29 files) and
   `results/checkpoint11/checkpoint10-source/` (32 files), each with SHA256
@@ -111,11 +114,19 @@ no FP64 reference or distance mask; use --evaluate separately. It exports only
 the last completed slice with both methods, differences and flags. Legacy
 method/precision viewers and their CSV schemas remain available.
 
+The viewer now accepts `--methods` with two distinct choices among brute_force,
+paper_base, paper_robust and ray_retry. BASE has its own label, cached evaluator
+and raw diagnostic flags. This overrides only the viewer session and export
+column names/order; manifests and the evaluation contract still use the three
+research methods. All methods retain the current stable FP32 kernels. No source
+or dataset is rolled back for this robustness comparison.
+
 ## Commands
 
 ```powershell
 cmake --build --preset debug
 .\build\msvc\bin\Debug\winding_lab.exe --viewer --case testcases/02-edge-vertex/case.json --resolution 64 36
+.\build\msvc\bin\Debug\winding_lab.exe --viewer --methods paper_base paper_robust --case testcases/02-edge-vertex/case.json --resolution 64 36
 .\build\msvc\bin\Debug\winding_lab.exe --viewer --case testcases/01-typical/case.json --resolution 64 36 --error-max 1e-7 --output results/comparison.csv
 .\build\msvc\bin\Debug\winding_lab.exe --evaluate --case testcases/02-edge-vertex/case.json --slice --resolution 32 18 --output results/evaluation-aligned.csv
 .\build\msvc\bin\Debug\winding_lab.exe --evaluate --case testcases/03-high-boundary/case.json --output results/evaluation-unwelded.csv
@@ -133,7 +144,28 @@ indices are scheduled retries, and -1 means direct fallback. Flags preserve
 warning history; bit 256 marks a final invalid value. Retry flags 32/128/1024
 mean accepted-after-retry/exhausted/actually-retried and differ from patch flags.
 
-## Checkpoint 14 verification
+## Viewer method-override follow-up verification
+
+- Debug/Release builds and all six comparison tests pass, with zero validation
+  errors/warnings. The project now has 47 enabled CTests; this follow-up reran
+  the affected comparison checks rather than repeating unrelated algorithm tests.
+- A build-tree off-surface open-octant fixture has analytic winding 1/8. BASE
+  returns NaN with singular bit 4; ROBUST and RETRY return 1/8. Three pair orders
+  per configuration preserve the invalid base/difference, selected CSV columns,
+  and an unchanged manifest. Base evaluation is cached like the other ray modes.
+- Updated CPU/GPU metadata/render checks cover BASE's fourth method ID/label.
+  The CLI rejects 20 invalid combinations, including missing/unknown/duplicate
+  methods, duplicate --methods and use without --viewer.
+- The actual 64 x 36 BASE/ROBUST octahedron command yields 2,304 matching values;
+  all corrected samples match its analytic field. Correction need not change
+  already-correct queries. A controlled regression capture at
+  `results/base-comparison/base-robust.png` was inspected after lossless encoding.
+  Its numerical values and invalid differences were independently verified in
+  six Debug/Release exports. Comparison SPIR-V validates for Vulkan 1.3.
+- No testcase, winding kernel or formal evaluation contract changed. This
+  follow-up is committed with the approved title; checkpoint 15 is next.
+
+## Initial checkpoint 14 verification
 
 - Standard Debug and Release builds and all **46 enabled CTests** passed on
   2026-12-08, with zero validation errors/warnings in successful GPU checks.

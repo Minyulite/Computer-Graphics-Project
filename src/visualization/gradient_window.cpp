@@ -610,7 +610,7 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
     const auto caption = [&](bool calculating) {
         std::wostringstream text;
         if (heatmap->geometry) {
-            const wchar_t* names[]{L"BRUTE",L"ROBUST",L"RETRY"};
+            const wchar_t* names[]{L"BRUTE",L"ROBUST",L"RETRY",L"BASE"};
             text<<names[heatmap->methods[0]]<<L" vs "<<names[heatmap->methods[1]]<<L" | ABS DIFF [0, "<<heatmap->error_max<<L"] | requested ";
         } else text<<(heatmap->ray_retry ? L"Live ray_retry - requested " : heatmap->paper_robust ? L"Live paper_robust - requested " : heatmap->paper_base ? L"Live paper_base (uncorrected) - requested " : L"Live winding - requested ");
         text<<std::setprecision(6)<<window.requested_offset;

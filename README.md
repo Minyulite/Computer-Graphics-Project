@@ -44,6 +44,8 @@ Vulkan distance-based surface mask, FP64 reference, raw/filtered accuracy and
 work statistics, and CSV/JSON reports with failure exit codes. Checkpoint 14 adds
 `--viewer`: a rotatable 3D mesh and translucent slice plane, the manifest's paired
 method heatmaps, a fixed-scale absolute-difference view, and one linked slider.
+`--methods paper_base paper_robust` selects an uncorrected/corrected viewer pair
+without changing the testcase's default experiment pair.
 Full-resolution
 performance remains future work; the current ports have documented accuracy limits.
 See [paper-base](docs/PAPER_BASE.md), [numerical stability](docs/NUMERICAL_STABILITY.md),
@@ -233,6 +235,7 @@ cmake --build --preset debug
 .\build\msvc\bin\Debug\winding_lab.exe --heatmap --method ray_retry --interactive --case testcases/02-edge-vertex/case.json --resolution 64 36
 .\build\msvc\bin\Debug\winding_lab.exe --evaluate --case testcases/02-edge-vertex/case.json --slice --resolution 32 18 --output results/evaluation-aligned.csv
 .\build\msvc\bin\Debug\winding_lab.exe --viewer --case testcases/02-edge-vertex/case.json --resolution 64 36
+.\build\msvc\bin\Debug\winding_lab.exe --viewer --methods paper_base paper_robust --case testcases/02-edge-vertex/case.json --resolution 64 36
 ctest --preset debug
 ```
 

@@ -40,6 +40,9 @@ int main() {
         }
         HeatmapData data; data.geometry=geometry; data.resolution={2,2}; data.physical_extent=slice.extent; data.values.assign(12,0);
         validate_heatmap(data); data.comparison=true; rejects([&]{validate_heatmap(data);}); data.comparison=false;
+        data.methods={3,1}; validate_heatmap(data);
+        (void)comparison_parameters(*geometry,camera,1280,800,{3,1},.1f,0);
+        data.methods={4,1}; rejects([&]{validate_heatmap(data);}); data.methods={0,1};
         data.values.pop_back(); rejects([&]{validate_heatmap(data);});
         rejects([&]{(void)comparison_parameters(*geometry,camera,1280,800,{1,1},.1f,0);});
         rejects([&]{(void)comparison_parameters(*geometry,camera,1280,800,{1,2},0,0);});

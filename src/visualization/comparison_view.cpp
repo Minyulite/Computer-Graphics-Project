@@ -82,7 +82,7 @@ ComparisonLayout comparison_layout(std::uint32_t width,std::uint32_t height,cons
 }
 ComparisonParameters comparison_parameters(const ComparisonGeometry& g,const OrbitCamera& camera,std::uint32_t width,std::uint32_t height,
     const std::array<std::uint32_t,2>& methods,float error_max,double offset) {
-    if (!std::isnormal(error_max) || error_max<=0 || methods[0]>2 || methods[1]>2 || methods[0]==methods[1] ||
+    if (!std::isnormal(error_max) || error_max<=0 || methods[0]>3 || methods[1]>3 || methods[0]==methods[1] ||
         !std::isfinite(camera.distance) || camera.distance<1.4 || camera.distance>12 || !std::isfinite(camera.yaw) ||
         !std::isfinite(camera.pitch) || std::abs(camera.pitch)>1.45 || !std::isfinite(offset))
         throw std::runtime_error("Invalid comparison camera, methods or error scale.");

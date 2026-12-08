@@ -122,6 +122,22 @@ capability. A palette-fixture red channel and a potential label index beyond
 its text were corrected before verification. Performance/memory optimization
 and team source review remain pending; no real-time target is certified.
 
+Viewer comparison follow-up (2026-12-08, Codex): added viewer-only `--methods A B`
+in response to the request to compare uncorrected/corrected methods. Added the
+BASE method ID/legend, cached PaperEvaluator, base flags and selected pair names
+in logs/CSV, keeping manifests and formal evaluation unchanged. The uncorrected
+method still uses the current stable FP32 arithmetic; no winding kernel changed.
+Debug/Release builds and all six affected comparison tests pass with zero Vulkan
+validation errors/warnings. A build-tree open-octant fixture verifies BASE NaN
+versus corrected 1/8 for ROBUST/RETRY and reversed order, retained invalid
+differences/flags, and unchanged input. CLI tests reject 20 invalid combinations.
+The actual 2,304-query octahedron pair matches analytically and between methods;
+six singular-query CSV exports were independently checked and a losslessly
+encoded GPU capture inspected. Comparison SPIR-V validates for Vulkan 1.3.
+Repository testcases remain untouched. The user approved committing the
+follow-up as `feat: allow uncorrected winding comparisons`; team source review
+remains pending.
+
 Checkpoint 7 build correction: the first regular Debug build copied the new
 heatmap shader before the link failed on the running executable. Its old
 runtime shader was restored atomically from checkpoint 6's committed source

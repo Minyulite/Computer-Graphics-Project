@@ -120,6 +120,9 @@ if(WINDING_ENABLE_GPU_TESTS)
             --capture "${CMAKE_CURRENT_BINARY_DIR}/comparison/$<CONFIG>/slider.ppm"
             --output "${CMAKE_CURRENT_BINARY_DIR}/comparison/$<CONFIG>/slider.csv")
         set_tests_properties(comparison_gpu comparison_initial comparison_slider PROPERTIES LABELS gpu TIMEOUT 180)
+        add_test(NAME comparison_base COMMAND "${CMAKE_COMMAND}" "-DWINDING_LAB=$<TARGET_FILE:winding_lab>"
+            "-DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/comparison-base/$<CONFIG>" -P "${CMAKE_CURRENT_SOURCE_DIR}/comparison_base.cmake")
+        set_tests_properties(comparison_base PROPERTIES LABELS gpu TIMEOUT 180)
         foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES CMAKE_BUILD_TYPE)
             file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/paper-captures/${config}")
         endforeach()

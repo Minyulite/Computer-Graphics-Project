@@ -42,7 +42,7 @@ int main(int argc,char** argv) {
         using namespace winding;
         Mesh mesh{{{0,0,0},{1,0,0},{0,1,0},{0,0,1}},{{0,2,1},{0,1,3},{0,3,2},{1,2,3}}};
         Slice slice{{.25,.25,.3},{1,0,0},{0,1,0},{2,1},{2,2}};
-        HeatmapData data; data.geometry=comparison_geometry(mesh,slice); data.methods={0,2}; data.error_max=1;
+        HeatmapData data; data.geometry=comparison_geometry(mesh,slice); data.methods={3,2}; data.error_max=1;
         data.resolution={2,2}; data.physical_extent={2,1};
         const auto nan=std::numeric_limits<float>::quiet_NaN();
         data.values={0,.5f,1,nan, .25f,1,0,.5f, .25f,.5f,1,nan};
