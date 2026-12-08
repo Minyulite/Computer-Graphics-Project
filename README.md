@@ -15,7 +15,10 @@ robustness method. All three compared implementations run on Vulkan.
 Checkpoints 1 through 14 are implemented and verified. Checkpoint 15's code is
 complete and builds; its GPU tests and measurements still need one run of
 `tools\checkpoint15\run_rtx_checks.ps1` on a ray-query GPU (see
-[performance](docs/PERFORMANCE.md#verification-run)). `winding_lab` initializes Vulkan, checks all GPUs,
+[performance](docs/PERFORMANCE.md#verification-run)). Checkpoint 16's experiment runner,
+report generator, new reference samples and [final report draft](docs/REPORT.md) are
+complete; its results need one run of `tools\checkpoint16\run_experiments.ps1`
+on the same kind of GPU. `winding_lab` initializes Vulkan, checks all GPUs,
 selects a suitable device, creates a logical device and compute queue, reports
 capabilities, and shuts down. Debug builds enable Khronos validation and
 synchronization validation by default. With `--case`, it also loads and validates
@@ -292,6 +295,8 @@ See [checkpoint 12 ray retries](docs/RAY_RETRY.md) for bounded direction changes
 fresh cone evaluation, direct fallback, per-query statistics, and the RETRY viewer.
 See [checkpoint 13 evaluation](docs/EVALUATION.md) for shared surface exclusion,
 raw/filtered metrics, method pairs, counters and CSV/JSON exports.
+See [the final report](docs/REPORT.md) for the checkpoint 16 testcase assessment,
+experiment setup and reproducible commands.
 
 ## Experiments
 

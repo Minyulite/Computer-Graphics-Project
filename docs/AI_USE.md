@@ -153,6 +153,23 @@ machine has no ray-query GPU, so the new GPU tests, all other GPU tests and ever
 measurement remain unexecuted until the RTX run. No winding kernel, shader or
 testcase changed.
 
+Checkpoint 16 (2026-12-08, Claude Code): addressed the three testcase review
+items without changing a mesh. tools/generate_testcases/references.py writes the
+case-02 aligned-slice variant, with analytic values asserted equal to FP64 brute
+force (max difference 2.2e-16). It also writes FP64 fractional references for
+small-hole and soup-shrink-0.7/0.9: a 64 x 36 slice grid, dropping points within
+the exclusion distance with a vectorized point-triangle distance. The manifests'
+`expected_samples` now point to them. `--methods` now works with `--evaluate`
+(src/app/main.cpp; paper_base rejected), with a CLI rejection test.
+tools/checkpoint16/run_experiments.ps1 runs accuracy, the fixed-extent resolution
+ablation and the variant sweeps. make_report.py builds the tables and figures.
+docs/REPORT.md is the report draft. A first output-format bug was fixed: CSV
+coordinates were written with 9 significant digits, now 17 (exact float32). The
+loader accepted the new files (sample counts checked). The CLI test passed in
+Debug, and the report generator was checked on synthetic results. This machine
+has no ray-query GPU, so no evaluation or benchmark ran. evaluation_cli fails
+here for that reason, as before.
+
 Checkpoint 7 build correction: the first regular Debug build copied the new
 heatmap shader before the link failed on the running executable. Its old
 runtime shader was restored atomically from checkpoint 6's committed source

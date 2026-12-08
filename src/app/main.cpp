@@ -16,6 +16,7 @@
 #include <windows.h>
 #endif
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
@@ -59,7 +60,8 @@ void print_help() {
                  "  --output PATH    Export winding CSV, or benchmark JSON with --benchmark.\n"
                  "  --heatmap        Compute a slice once, then display it in a Windows window.\n"
                  "  --viewer         Live 3D mesh/plane, manifest method pair and absolute-difference heatmap.\n"
-                 "  --methods A B    Override the viewer/benchmark pair: brute_force, paper_base, paper_robust, ray_retry.\n"
+                 "  --methods A B    Override the viewer/benchmark/evaluation pair: brute_force, paper_base, paper_robust,\n"
+                 "                   ray_retry (--evaluate accepts brute_force, paper_robust, and ray_retry).\n"
                  "  --benchmark      Warm cached FP32 methods, alternate order, profile time and isolated memory.\n"
                  "  --warmup N       Benchmark warmup runs per method, 0..10 (default 1).\n"
                  "  --iterations N   Benchmark measured runs per method, 1..100 (default 5).\n"
@@ -72,7 +74,7 @@ void print_help() {
                  "  --paper-base     Evaluate signed crossings minus boundary cones (uncorrected).\n"
                  "  --paper-robust   Apply the paper's local patch correction and GPU direct fallback.\n"
                  "  --ray-retry      Use bounded ray retries, recomputed cones, and GPU direct fallback.\n"
-                 "  --evaluate       Evaluate the manifest's method pair with shared distance exclusions and FP64 reference.\n"
+                 "  --evaluate       Evaluate the manifest's (or --methods) pair with shared distance exclusions and FP64 reference.\n"
                  "                   --output writes all query rows plus PATH.summary.json; failed accuracy returns exit 1.\n"
                  "  --method M       Heatmap method: brute_force (default), paper_base, paper_robust, or ray_retry.\n"
                  "  --device INDEX   Use this enumerated GPU, provided it meets the requirements.\n"
@@ -264,7 +266,9 @@ int main(int argc, char** argv) {
             throw std::runtime_error("Unknown argument: " + std::string(argument) + ". Use --help for usage.");
         }
         if (elements && !compute_check) throw std::runtime_error("--elements requires --compute-check.");
-        if (viewer_methods && !viewer && !benchmark) throw std::runtime_error("--methods requires --viewer or --benchmark.");
+        if (viewer_methods && !viewer && !benchmark && !evaluation) throw std::runtime_error("--methods requires --viewer, --benchmark, or --evaluate.");
+        if (viewer_methods && evaluation && std::find(viewer_methods->begin(),viewer_methods->end(),"paper_base")!=viewer_methods->end())
+            throw std::runtime_error("--evaluate compares brute_force, paper_robust, and ray_retry; paper_base is uncorrected and has no accuracy target.");
         if (benchmark_options && !benchmark) throw std::runtime_error("Benchmark settings require --benchmark.");
         if (error_specified && !viewer) throw std::runtime_error("--error-max requires --viewer.");
         if ((viewer || benchmark) && (precision_specified || brute_options.compare_fp64))
@@ -304,6 +308,7 @@ int main(int argc, char** argv) {
         std::vector<winding::ExpectedSample> expected;
         if (case_path) {
             testcase = winding::load_case(*case_path);
+            if (evaluation && viewer_methods) testcase->comparison=*viewer_methods; // Experiment override of the manifest pair.
             mesh = winding::load_obj(testcase->mesh_path);
             const auto stats = winding::analyze_mesh(*mesh);
             std::optional<std::size_t> expected_count;

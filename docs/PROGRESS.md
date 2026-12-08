@@ -373,7 +373,17 @@ waits, per-job brute-force setup and Debug validation still add overhead. The
 comparison viewer has additional display geometry/AS storage to account for.
 Checkpoint 16 remains the final three-family experiments and report.
 
-Do not regenerate or edit testcases. The user deferred the concerns in
+Checkpoint 16 (2026-12-08): the user asked to do checkpoint 16. The review
+concerns below were addressed by new reference files only (no mesh changed);
+see the status section of `testcases/REVIEW_NOTES.md`. `--evaluate` accepts
+`--methods`. The runner `tools/checkpoint16/run_experiments.ps1` and
+`tools/checkpoint16/make_report.py` are ready, and `docs/REPORT.md` is the draft.
+Remaining: one RTX run of the runner (after generating the scaling meshes),
+then copy its `results.md` tables/figures into REPORT.md section 6. Also fill in
+PERFORMANCE.md's results from the checkpoint 15 run. Commit titles still need
+the user's approval.
+
+Before checkpoint 16: do not regenerate or edit testcases. The user deferred the concerns in
 `testcases/REVIEW_NOTES.md`: saved CSVs are not the deliberately aligned stress
 set, unwelding preserves geometry, fractional cases need references, and
 resolution variants change physical extents. Revisit suitability after both

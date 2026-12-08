@@ -39,7 +39,16 @@ octahedron slice exercises edge hits that its saved sample set mostly avoids.
 Start with small offline grids: distance and reference evaluation both visit
 every triangle for every query.
 
-Evaluation selects the manifest's pair and FP32/FP64 precision policy. Do not
+`--methods A B` (checkpoint 16) replaces the manifest's pair for one run, so
+every accuracy method can be measured on every case. It accepts `brute_force`,
+`paper_robust` and `ray_retry`; `paper_base` is rejected before Vulkan starts
+because it has no robustness and no accuracy target.
+
+```powershell
+.\build\msvc\bin\Debug\winding_lab.exe --evaluate --case testcases/03-high-boundary/case.json --slice --resolution 32 18 --methods paper_robust ray_retry
+```
+
+Evaluation otherwise selects the manifest's pair and FP32/FP64 precision policy. Do not
 combine it with `--method`, another execution mode, `--precision`,
 `--compare-fp64`, or window options. FP64 device support is required. Ordinary
 `--compare-fp64` commands retain their earlier raw diagnostic behavior.

@@ -18,6 +18,22 @@ need corresponding loader changes.
 
 No algorithm code, generators, meshes, or manifests were changed for this review.
 
+## Checkpoint 16 status (2026-12-08)
+
+All three items are addressed without changing any mesh or the input contract.
+`tools/generate_testcases/references.py` produced the new samples.
+
+1. Added `02-edge-vertex/variants/aligned-slice-64x36`: 2,304 analytic samples
+   at the evaluation slice's own pixel centres. Every +x ray crosses the surface
+   on a mesh edge (z = 1 is a lattice plane). FP64 brute force matches the
+   analytic values to 2.2e-16. The random base samples are retained.
+2. `small-hole`, `soup-shrink-0.7` and `soup-shrink-0.9` now have FP64 fractional
+   references on a 64 x 36 grid of their slices. Points within the
+   surface-exclusion distance are dropped; 539, 842 and 804 values lie away
+   from 0 and 1.
+3. The resolution ablation uses base manifests with `--resolution W H` (fixed
+   extent). `res-*` are not used for scaling. See `docs/REPORT.md`.
+
 ## 1. Case 02 reference samples do not exercise its difficult ray intersections
 
 **Observed:** `02-edge-vertex/expected_samples.csv` contains 1,000 random 3D
