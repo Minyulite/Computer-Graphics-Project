@@ -1,0 +1,29 @@
+\begin{table*}[t]\centering\small
+\caption{Primary $64\times36$ slice accuracy, after the predefined distance exclusion.}\label{tab:accuracy}
+\begin{tabular}{llrrrr}\toprule Case & Method & Eligible & MAE & Max error & Agreement \\\midrule
+01-typical & Brute force & 2263/2304 & 1.95e-08 & 1.79e-07 & 100.0000\% \\
+01-typical & Paper robust & 2263/2304 & 3.48e-17 & 2.22e-16 & 100.0000\% \\
+01-typical & Ray retry & 2263/2304 & 3.48e-17 & 2.22e-16 & 100.0000\% \\
+02-edge-vertex & Brute force & 2304/2304 & 1.41e-08 & 6.33e-08 & 100.0000\% \\
+02-edge-vertex & Paper robust & 2304/2304 & 2.31e-17 & 2.22e-16 & 100.0000\% \\
+02-edge-vertex & Ray retry & 2304/2304 & 2.31e-17 & 2.22e-16 & 100.0000\% \\
+03-high-boundary & Brute force & 2263/2304 & 1.95e-08 & 1.79e-07 & 100.0000\% \\
+03-high-boundary & Paper robust & 2263/2304 & 2.92e-08 & 2.38e-07 & 100.0000\% \\
+03-high-boundary & Ray retry & 2263/2304 & 2.92e-08 & 2.38e-07 & 100.0000\% \\
+\bottomrule\end{tabular}\end{table*}
+\begin{table*}[t]\centering\small
+\caption{Measured GPU compute and whole-run wall times at $1920\times1080$; every pixel is evaluated, with no surface exclusion. Memory is isolated tracked device-local overhead excluding the original mesh. Raw invalid counts include on-surface queries.}\label{tab:performance}
+\begin{tabular}{llrrrrr}\toprule Case & Method & GPU ms & Wall ms & Overhead MB & Runs & Raw invalid \\\midrule
+01 & Brute force & 8200.96 & 9732.5 & 49.77 & 5 & 0 \\
+01 & Uncorrected & 4.25 & 106.6 & 100.62 & 5 & 0 \\
+01 & Paper robust & 9.42 & 187.7 & 57.24 & 5 & 0 \\
+01 & Ray retry & 7.07 & 169.5 & 38.92 & 5 & 0 \\
+02 & Brute force & 3350.24 & 3906.3 & 49.77 & 5 & 60 \\
+02 & Uncorrected & 2.69 & 111.9 & 100.00 & 5 & 0 \\
+02 & Paper robust & 88.42 & 280.7 & 56.11 & 5 & 1020 \\
+02 & Ray retry & 5.87 & 197.1 & 38.07 & 5 & 1020 \\
+03 & Brute force & 8986.68 & 10467.3 & 49.77 & 3 & 0 \\
+03 & Uncorrected & 19718.49 & 23663.6 & 101.54 & 3 & 0 \\
+03 & Paper robust & 10853.78 & 13399.6 & 59.82 & 5 & 0 \\
+03 & Ray retry & 9079.34 & 10718.8 & 40.61 & 5 & 0 \\
+\bottomrule\end{tabular}\end{table*}

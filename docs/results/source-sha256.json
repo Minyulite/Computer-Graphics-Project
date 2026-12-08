@@ -1,0 +1,326 @@
+﻿[
+    {
+        "path":  "shaders/brute_force/direct_fallback.comp",
+        "sha256":  "0d1cdf8d1c56d45bc95ddf2df42f06d37044bb310ad1869f74f1727924d788da"
+    },
+    {
+        "path":  "shaders/brute_force/winding.comp",
+        "sha256":  "4b10d0ebf5adea37cb3fd8db11669473dd252582376c630348f7e57481e88132"
+    },
+    {
+        "path":  "shaders/CMakeLists.txt",
+        "sha256":  "1c5d68505289ff51ab2890913c7edf7f32a7ca248fa77ff758023184e9b6b1dc"
+    },
+    {
+        "path":  "shaders/common/ray_proximity.glsl",
+        "sha256":  "9d3abc22f54c5f9ab6003248449b0969da8a167240bc84eeff1e9920801192b9"
+    },
+    {
+        "path":  "shaders/common/solid_angle_fp32.glsl",
+        "sha256":  "0bd6fcfa5997ba9b76b75ad83d61d8560973f6fff296a8f4fe881c8289b79577"
+    },
+    {
+        "path":  "shaders/common/view_font.glsl",
+        "sha256":  "f49dd1bda59f000e69ab0220e536988032e8047d0ea5320f2c462f19071c28bb"
+    },
+    {
+        "path":  "shaders/compute_check.comp",
+        "sha256":  "6dcb9dc5d08286bd88967937f02eb8acbd1bee1c4491a3628aef31931689a42a"
+    },
+    {
+        "path":  "shaders/evaluation/surface_distance.comp",
+        "sha256":  "dd9a77e1bebc68434af2c7d3ca26a47445691a1f2ca7782f0aa4fc6970984e58"
+    },
+    {
+        "path":  "shaders/gradient.comp",
+        "sha256":  "24f9730e2237b847b5dd005754f6b0b47851d416d65d192ba0bb5101699f1bef"
+    },
+    {
+        "path":  "shaders/paper_base/winding.comp",
+        "sha256":  "ffc51ee5281dabda8575ac3aa700802e2607fc7386e9eab0ac072fb3f1a642cf"
+    },
+    {
+        "path":  "shaders/paper_robust/.gitkeep",
+        "sha256":  "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+        "path":  "shaders/paper_robust/winding.comp",
+        "sha256":  "2849c1b70eb8085e703fe6b49c441f86ac2911def8abe769ea47ccf01058671a"
+    },
+    {
+        "path":  "shaders/ray_query/intersections.comp",
+        "sha256":  "d5c54902bbb92e70c993576cf594f13b3e6d387ac05bf9d1b88aaf30ae843355"
+    },
+    {
+        "path":  "shaders/ray_retry/.gitkeep",
+        "sha256":  "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+        "path":  "shaders/ray_retry/winding.comp",
+        "sha256":  "5211dd523e1f1e6775945ebf3f453af66b52283a954445de194e5c79c471cdbc"
+    },
+    {
+        "path":  "shaders/visualization/comparison.comp",
+        "sha256":  "990bc30e80f6176b8661a83ea03e7a875b4daa670f57db8150c9ea3ba0c9b434"
+    },
+    {
+        "path":  "shaders/visualization/heatmap.comp",
+        "sha256":  "0102e43d76f15e489cfc016276f3f0d30442a79c165bae8d9405d84afea039a6"
+    },
+    {
+        "path":  "src/algorithms/brute_force/brute_force.cpp",
+        "sha256":  "a69d7347572016253365f159e258ae988774c9f375b7e22211119b989b1a178a"
+    },
+    {
+        "path":  "src/algorithms/brute_force/brute_force.hpp",
+        "sha256":  "4f1c3d7c25e07b37e187602a6449addfbea885d3b04dcbe5afe01de31c507f08"
+    },
+    {
+        "path":  "src/algorithms/brute_force/surface_fallback.hpp",
+        "sha256":  "26c17f2f7c335b1cc550d951ec618083450d5892fd8278799b085da024fc068f"
+    },
+    {
+        "path":  "src/algorithms/paper_base/paper_base.cpp",
+        "sha256":  "70c4e1d085a84eeb49775c3f9ea4c715646c4e3c0f96703848d12a727324cbae"
+    },
+    {
+        "path":  "src/algorithms/paper_base/paper_base.hpp",
+        "sha256":  "bee7ee845980577264b0d21315c5dcc5e0d50884fc005a2d3ed54d0a635dd03c"
+    },
+    {
+        "path":  "src/algorithms/paper_robust/.gitkeep",
+        "sha256":  "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+        "path":  "src/algorithms/paper_robust/paper_robust.cpp",
+        "sha256":  "4f8c2d8bff11361d97906286eaeac5d6ed60aed65add1837bae07583b50f8bee"
+    },
+    {
+        "path":  "src/algorithms/paper_robust/paper_robust.hpp",
+        "sha256":  "b3282217b77217eacbcce4502f7d9931b076c64d3746db1efd932b91e3379329"
+    },
+    {
+        "path":  "src/algorithms/ray_query/ray_scene.cpp",
+        "sha256":  "9ab37a313f2015d49ed6d669aef10fb3457499858e6197e5adaecbe10f6eb3bb"
+    },
+    {
+        "path":  "src/algorithms/ray_query/ray_scene.hpp",
+        "sha256":  "399467fe5269268b09c38c71fb6c5d38b320f2f16e433eba97b65187b8d762f5"
+    },
+    {
+        "path":  "src/algorithms/ray_retry/.gitkeep",
+        "sha256":  "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+        "path":  "src/algorithms/ray_retry/ray_retry.cpp",
+        "sha256":  "d83cb5242a469d98aa0454a38c6900edda1593b3b9017be22c31e957317b791e"
+    },
+    {
+        "path":  "src/algorithms/ray_retry/ray_retry.hpp",
+        "sha256":  "508623ee2f016ecd6d9e2deac8e26ff89ac823b0b771de1106e89ce7ff091f21"
+    },
+    {
+        "path":  "src/algorithms/surface_distance/surface_distance.cpp",
+        "sha256":  "d1e88d7034ca4bb725bcf20b4822501441a69e673a50b556b07bf4a8085d0d78"
+    },
+    {
+        "path":  "src/algorithms/surface_distance/surface_distance.hpp",
+        "sha256":  "4704a4d8d915ab46d7376e038bbb0ecd686209f6dcaeead89e7e95414c0754cf"
+    },
+    {
+        "path":  "src/app/brute_force_run.cpp",
+        "sha256":  "3e23f4acb652ded7bacfc546974b4ffaed19c3de0dfc2f000ceb75b6d1c97551"
+    },
+    {
+        "path":  "src/app/brute_force_run.hpp",
+        "sha256":  "16807ff2c076bc256d794650e04f9ff5aa8b03d28dca96a02b090d7f12e78365"
+    },
+    {
+        "path":  "src/app/comparison_run.cpp",
+        "sha256":  "c4df60515f0b2adc3d50a83c6abfacd7318ea7222dfec6e2d36dded4d6cd99e6"
+    },
+    {
+        "path":  "src/app/comparison_run.hpp",
+        "sha256":  "d92527688408fbb94de9a67aa64186c721658f9645662c5efb0b2681ca265578"
+    },
+    {
+        "path":  "src/app/heatmap_run.cpp",
+        "sha256":  "967cf05a12d65ed057cbd6b2381e137e5a201bc8f4725449726d18812bd3edfa"
+    },
+    {
+        "path":  "src/app/heatmap_run.hpp",
+        "sha256":  "94874bc9dd13a27471dc84405b47d03bdf0e34fc140eb98ce95220d9630fed15"
+    },
+    {
+        "path":  "src/app/main.cpp",
+        "sha256":  "cf602f31aa8277717c62c5fd3361cdc4b0f33e3053748dde756c99d70ce25942"
+    },
+    {
+        "path":  "src/app/ray_query_check.cpp",
+        "sha256":  "b0da55ffd0c2cdcb5e8f7e841a4f6d75ba790dcd8696d4e123628385825cc653"
+    },
+    {
+        "path":  "src/app/ray_query_check.hpp",
+        "sha256":  "371aee18ce99ae3b894f4644b4ced5673647aa83e5fdea7867df19b6375a5700"
+    },
+    {
+        "path":  "src/app/slice_motion.cpp",
+        "sha256":  "f098eb51a7e4526439aa9a286f61abd21823ba514c7a3956d6208f39bec135ab"
+    },
+    {
+        "path":  "src/app/slice_motion.hpp",
+        "sha256":  "cb8461843658abc6d4fb3442a87aacab42b2a6c595fff9f4dc552fc692e345e1"
+    },
+    {
+        "path":  "src/app/testcase.cpp",
+        "sha256":  "5c1f97a05a8f605f76861614320a63f24ce3c40f82fc2921d7cfd06120f5498f"
+    },
+    {
+        "path":  "src/app/testcase.hpp",
+        "sha256":  "883cc63643dcc720497d8dda1df3b05fec11a55b0d956d49152ec7d3bab77552"
+    },
+    {
+        "path":  "src/CMakeLists.txt",
+        "sha256":  "89acc5e9e174c6e9cda51712b074bda3a6118bd7e50aed0ae9d9c4e47ccec760"
+    },
+    {
+        "path":  "src/evaluation/.gitkeep",
+        "sha256":  "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+        "path":  "src/evaluation/benchmark.cpp",
+        "sha256":  "058b0c4c174d694606567fa1049d8877ade45cdd2fa7663cf7a8c22f7119e961"
+    },
+    {
+        "path":  "src/evaluation/benchmark.hpp",
+        "sha256":  "636b9100bd557a68473e730d2fa08ec07abc356438474ccd5a49d06c98ecff24"
+    },
+    {
+        "path":  "src/evaluation/evaluate.cpp",
+        "sha256":  "bafeae91b39a32d4c1d0ffaccff9375c2dfc897db2ddf269e23cf97cba5a1961"
+    },
+    {
+        "path":  "src/evaluation/evaluate.hpp",
+        "sha256":  "5cf8144d8b1694ce36694218e1e6ef523f8523b63f9e75340355e79aa7f88e79"
+    },
+    {
+        "path":  "src/evaluation/metrics.cpp",
+        "sha256":  "d1a9b59cd10f704bbd7bebf8e33436f88ff347d4d0905201049f2849540b8bf3"
+    },
+    {
+        "path":  "src/evaluation/metrics.hpp",
+        "sha256":  "259d78a4981ab754b6187321369f538dbc71db0b1351eea04646b0a083b69114"
+    },
+    {
+        "path":  "src/mesh/boundary.cpp",
+        "sha256":  "ac71eceb43b946f809ea044882ec7e3eb39d8c9fa77e673bff308d15a5bb5e51"
+    },
+    {
+        "path":  "src/mesh/boundary.hpp",
+        "sha256":  "bed86ac7b094f190ae5522133a3f368f91568c7d959ee527d59a1504f74d0c89"
+    },
+    {
+        "path":  "src/mesh/mesh.cpp",
+        "sha256":  "01099781faa702c5a05becd1e4bebe96b9f97f2202d4006be3b14a7cdf80b544"
+    },
+    {
+        "path":  "src/mesh/mesh.hpp",
+        "sha256":  "3e7dce8c96d5b83e035050568575c369c1b1e0aec3055723a728df7ea91b6f64"
+    },
+    {
+        "path":  "src/mesh/robust_topology.cpp",
+        "sha256":  "fd1da34fe2c3b5d20a8f81062e1708aeefbf907cb0706ab934551fe4bc6b7c5b"
+    },
+    {
+        "path":  "src/mesh/robust_topology.hpp",
+        "sha256":  "8f385c74b1e02e92ba375c85435f30efb2176c334d23bfd63638a2cb3ed05530"
+    },
+    {
+        "path":  "src/visualization/comparison_view.cpp",
+        "sha256":  "456441a4cf4ffce6a9c12cc54754d6375d9617682b787e60863ca1a97932ffa7"
+    },
+    {
+        "path":  "src/visualization/comparison_view.hpp",
+        "sha256":  "879c6525a706a676e29874dbc1b9e5e56d5f35dbc3bc812693d7e9c5d34038be"
+    },
+    {
+        "path":  "src/visualization/gradient_window.cpp",
+        "sha256":  "498039384018e5030591c26c2593049e826aaa65e107ea05d3df051798f5c885"
+    },
+    {
+        "path":  "src/visualization/gradient_window.hpp",
+        "sha256":  "0a24566ea00a3d13cda4f7ed27d4a10d10a58145676c3db0561392e6a3f2e68d"
+    },
+    {
+        "path":  "src/visualization/heatmap_window.cpp",
+        "sha256":  "326d28551dcc32bb1f1f14caf9d540f71eccc5bc0ca240d3858d91d877fca814"
+    },
+    {
+        "path":  "src/visualization/heatmap_window.hpp",
+        "sha256":  "aa31eca252fcea5b2d01d48aef536c463c3bbd7d264b0665f45cf4c04bb39cca"
+    },
+    {
+        "path":  "src/vulkan/buffer.cpp",
+        "sha256":  "306d46bfc098acf63a336e7c47cadbb40ab72758b8eed44190fa22abb881aec3"
+    },
+    {
+        "path":  "src/vulkan/buffer.hpp",
+        "sha256":  "f6cbc25e2b1ded3ffca77dd9db25c7022809190b4a80c61c0f8c9b55bfbcc7bb"
+    },
+    {
+        "path":  "src/vulkan/check.hpp",
+        "sha256":  "eb85e6d45dfb3d8a368c4fde41dc6e73f8927290a628d492295d27d287f3a25c"
+    },
+    {
+        "path":  "src/vulkan/compute_check.cpp",
+        "sha256":  "5acf718855a49ba385f02d6cb690d12ae6be6c631e2d10630011698bf75d3e7d"
+    },
+    {
+        "path":  "src/vulkan/compute_check.hpp",
+        "sha256":  "58ded0976c4b0ad501d6736cb02497206b7c840c5d937f276e4d78136fd5d970"
+    },
+    {
+        "path":  "src/vulkan/context.cpp",
+        "sha256":  "826208432c8cc2480564c6f1f767402487bf37e720168226766ae26a4b2f6f49"
+    },
+    {
+        "path":  "src/vulkan/context.hpp",
+        "sha256":  "c53703c215428b5cefc2d75e7114c25214cc14deb434551683fc39738df9d96b"
+    },
+    {
+        "path":  "src/vulkan/device_selection.cpp",
+        "sha256":  "d2bd80f0fc6e881bc8839cca9e697f1c6ca10410754b57459b5e8c3d5de92247"
+    },
+    {
+        "path":  "src/vulkan/device_selection.hpp",
+        "sha256":  "841ec9e8dd3f6984230f22ca4c8d197f549b1f59c2780e2178b98f8b80ce29ad"
+    },
+    {
+        "path":  "src/vulkan/dispatch_batch.hpp",
+        "sha256":  "fc33e82928a20799613ad1589230b47421530fe23a78329e32db31467c157a7e"
+    },
+    {
+        "path":  "src/vulkan/memory_tracker.cpp",
+        "sha256":  "6599633e0b609c03c44929b408abfffd7220048085cb56945383fda707ec9230"
+    },
+    {
+        "path":  "src/vulkan/memory_tracker.hpp",
+        "sha256":  "32a381355c90ad2d6ad1ed7b1963ea01bb0c4219f51e4d6e07618b134d817490"
+    },
+    {
+        "path":  "src/vulkan/query_workspace.hpp",
+        "sha256":  "16c2634b223337828a16d4d68a65a467983c05bec5b80792c053ae737f23f670"
+    },
+    {
+        "path":  "src/vulkan/shader.hpp",
+        "sha256":  "b918755b8a3c125df5401f4359f9251618e660c62838dbac292c1222cf4064f6"
+    },
+    {
+        "path":  "src/vulkan/submission.cpp",
+        "sha256":  "bcf37f53f882ced2b68973e64f8035118d5b1eb6730ffbf498499d5275130ea0"
+    },
+    {
+        "path":  "src/vulkan/submission.hpp",
+        "sha256":  "b0212e89db374b0be326de2453e005758a02581f21f1a3615aeab01b2d26eae1"
+    }
+]

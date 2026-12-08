@@ -1,8 +1,10 @@
 # Local build and editor output.
 /build/
 /out/
+/dist/
 /.vs/
 *.user
+/CMakeUserPresets.json
 
 # Browser artifacts created while reading shared conversations.
 /.playwright-mcp/

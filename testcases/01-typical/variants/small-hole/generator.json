@@ -17,5 +17,15 @@
   },
   "hole_center": [5.566315174102783, 0.44798699021339417, 0.5864337682723999],
   "hole_radius": 0.3,
-  "faces_removed": 29
+  "faces_removed": 29,
+  "expected_samples": {
+    "source": "tools/generate_testcases/references.py (float64 brute force on float32-effective inputs)",
+    "grid": [64, 36],
+    "samples": 2263,
+    "fractional_samples": 539,
+    "dropped_within_exclusion_distance": 41,
+    "nearest_kept_distance": 0.010203976645800287,
+    "w_min": -0.010061445075999239,
+    "w_max": 0.9998429573342458
+  }
 }

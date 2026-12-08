@@ -1,0 +1,339 @@
+\documentclass[sigconf,nonacm]{acmart}
+\settopmatter{printacmref=false}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+\input{data.tex}
+\title{Bounded Ray Retries for Vulkan Winding-Number Fields}
+\subtitle{A measured comparison with local patch correction and direct surface summation}
+\author{Project team: 6731312821 and 6731313421}
+\affiliation{\institution{2110479 Computer Graphics Term Project}\country{Thailand}}
+\date{December 2026}
+\begin{document}
+\begin{abstract}
+We implement generalized winding-number queries and linked slice visualization
+using Vulkan 1.3 compute and hardware ray queries. The methods are direct
+triangle solid-angle summation, an adaptation of the local robustness correction
+of Xie et al., and bounded barycentric ray retries with direct fallback. We
+compare equal effective FP32 inputs against a Vulkan FP64 reference and saved
+independent CPU expectations. The experiments separate typical geometry,
+edge-aligned rays, and high-boundary triangle soup. Cooperative surface fallback,
+grouped readbacks, phase specialization and adjacency-based patch processing
+reduce the measured typical-mesh 1080p GPU time from 223.29/212.43 ms to
+\TypicalRobust/\TypicalRetry\ ms for patch correction/retries. The retry method
+uses \AlignedRetry\ ms on the aligned octahedron; the patch method uses
+\AlignedRobust\ ms. These are full-field GPU compute measurements, not the rate
+of newly displayed slices: host packing, readback and diagnostics remain material.
+The results quantify the conditions under which retries avoid correction work,
+and document the high-boundary and end-to-end limits.
+\end{abstract}
+\keywords{generalized winding number, Vulkan, ray query, numerical robustness, GPU profiling}
+\maketitle
+
+\section{Question and scope}
+The generalized winding number (GWN) is useful for classifying points relative
+to a triangle mesh even when the input is open or imperfect. Evaluating millions
+of points directly is expensive. Our question is whether a GPU implementation
+of the ray-crossing formulation can support dense slice queries, and whether
+bounded changes of direction can reduce correction cost while retaining the
+accuracy of a local patch method.
+
+The project target is $1920\times1080=2{,}073{,}600$ queries in at most
+16.6 ms of GPU computation (8 ms stretch), mean absolute error (MAE) at most
+$10^{-4}$, classification agreement at least 99.99\%, and at most 256 MB of GPU
+overhead excluding the original mesh. The accuracy criteria apply away from a
+predefined surface tolerance. These are separate criteria: passing the compute
+target does not establish a 60 Hz interactive update rate.
+
+We restrict the implementation to static triangle meshes and two-dimensional
+slices through three-dimensional geometry. The native viewer displays a
+rotatable mesh, translucent slice plane, two winding fields and their raw
+absolute difference. A shared slider publishes the plane and both fields at
+the same completed offset. Volume rendering, mesh Boolean operations and
+animated acceleration structures are outside the scope.
+
+\section{Methods}
+\subsection{Surface and ray formulations}
+For a query $q$ and oriented triangles $F$, the direct definition is
+\begin{equation}
+ w_M(q)=\frac{1}{4\pi}\sum_{f\in F}\Omega_f(q).
+\end{equation}
+We use signed solid angles and compensated accumulation. A closed consistently
+oriented shell has integer winding away from its surface; open geometry can
+produce fractional values. For example, one outward-oriented triangle
+$(1,0,0),(0,1,0),(0,0,1)$ subtends one eighth of the sphere at the origin and
+has $w=1/8$, rather than an inside/outside value.
+
+Xie et al.~\cite{xie2026} express the field using signed crossings of a closed
+extension and a correction for the oriented boundary cones. Writing $C$ for
+the closing cones, the implementation evaluates
+\begin{equation}
+ w_M(q)=w_{M+C}(q)-w_C(q).
+\end{equation}
+The first term is a signed all-hit ray count; the second sums cone angles along
+the indexed oriented boundary. Closed inputs have no boundary-cone loop.
+Vulkan traversal uses nonopaque candidates and never confirms a closest hit
+in the numerical path, because all crossings are required. The display-only
+renderer separately uses closest-hit shading.
+
+\subsection{Compared implementations}
+\texttt{brute\_force} evaluates every input triangle per query. Its FP32
+implementation is the timed baseline; FP64 promotes the same rounded inputs
+and supplies the numerical reference. A CPU double implementation using the
+independent determinant/length formula produces saved checks and test oracles.
+No CPU winding calculation is part of a timed Vulkan method.
+
+\texttt{paper\_base} supplies crossings minus cones without robustness.
+\texttt{paper\_robust} detects small barycentric coordinates and selects a
+local indexed face patch. It removes ambiguous crossings and evaluates the
+auxiliary closed patch/cones. Shared singular cone chains cancel before their
+angles are evaluated. The port limits a patch to 64 faces and observed traversal
+candidates to 65,536. It uses an integer-closure tolerance of 0.001 and a
+scale-relative proximity segment around the query. Overflow, proximity,
+incomplete traversal or unresolved closure selects direct GPU summation.
+This bounded FP32 adaptation is not a claim to reproduce the original paper's
+implementation or its exact-arithmetic guarantee.
+
+\texttt{ray\_retry} uses the same field formula but replaces local patch
+construction with a fixed sequence of alternative directions. An observed
+barycentric or cone singularity triggers another ray; each attempt recomputes
+the closing cone for its direction. The default budget is two additional
+directions, with barycentric threshold $10^{-5}$. Proximity and incomplete
+traversal select direct fallback immediately; exhausted numerical warnings do
+so after the final attempt. Accepted attempts do not trace again. Both corrected
+methods retain reason flags, fallback counts and invalid results.
+
+\section{GPU implementation and optimization}
+\begin{figure*}[t]
+ \centering\includegraphics[width=\textwidth]{../assets/pipeline.png}
+ \caption{Cached mesh resources and per-slice computation. The offline accuracy
+ path evaluates its mask and FP64 reference independently of timed benchmarks.}
+ \Description{A pipeline from OBJ topology and Vulkan acceleration structures to rays, correction or retries, sparse direct fallback and a linked viewer; an independent reference path supplies metrics.}
+\end{figure*}
+The implementation is C++20 with GLSL compiled to SPIR-V. One immutable
+BLAS/TLAS and geometry/topology buffers are cached per evaluator. Dispatches
+use 64-invocation workgroups. Synchronization2 barriers explicitly order
+dependent shader and transfer accesses. Fences complete submissions before
+host reads or resource reuse. Cancellation discards unsubmitted commands;
+submitted work completes before its resources are released.
+
+\subsection{Observed bottleneck}
+The initial native-resolution run on the typical mesh required 223.29 ms for
+patch correction and 212.43 ms for retries. Only 24 queries selected direct
+fallback, yet their fallback phases consumed approximately 191 and 188 ms.
+Those sparse lanes executed long triangle loops inside a large multiphase
+shader and were scheduled separately in many otherwise inactive batches.
+The aligned octahedron incurred 2,298.66/1,975.06 ms. Visual inspection alone
+would not have identified this cost: most resulting pixels were already correct.
+
+\subsection{Preserving arithmetic while changing scheduling}
+We compact queries with observed GPU fallback flags into one job after the ray
+pass. A persistent cooperative surface kernel assigns one workgroup per
+compacted query. Lanes evaluate distinct triangle angles, then lane zero folds
+them in original face order using the same compensated sum. No parallel tree
+reduction changes the accumulation order. Duplicate fallback geometry is
+counted as working overhead, rather than excluded as another original mesh.
+
+Readback blocks contain up to 65,536 queries, independent of the bounded
+dispatch tiles. The requested ray tile is 4,096 queries, with a 67,108,864
+candidate-work bound; patch tiles retain a 16,777,216-operation bound. Cone
+tiles retain at most 262,144 query/edge pairs. Tile base/end checks prevent
+padded invocations from overlapping adjacent tiles. Independent tiles share
+phase barriers, and up to 64 records share a submission. Patch scratch readback
+copies only the padding checked by the bounds guards, not active patch storage.
+
+Specialization constants create separate phase pipelines so simple ray and
+decision phases do not retain unused patch/fallback paths. Patch edge weights
+scan the existing vertex-to-face incidence table, rather than every selected
+face. Duplicate vertex incidences are skipped, while indexed orientation,
+multiplicity, deterministic ownership and the order of angle accumulation are
+preserved. Host reach calculation uses squared double distances and one square
+root instead of one \texttt{hypot} per query.
+
+\section{Testcases and evaluation protocol}
+\subsection{Three complementary families}
+Case 01 is a closed trefoil tube with 19,200 triangles. The normal ray workload
+has no boundary term. A small-hole variant introduces 19 oriented boundary
+edges and fractional winding values. Case 02 is an 8,192-triangle octahedron
+on a regular lattice. The slice $z=1$ aligns its crossings with mesh edges;
+the dedicated $64\times36$ sample set exercises 648 detected difficult queries
+out of 2,304, unlike the original random samples. Its expected values are
+analytic, $\lvert x\rvert+\lvert y\rvert+\lvert z\rvert<2$.
+
+Case 03 unwelds the tube into a 19,200-face soup with 57,600 boundary edges.
+Unwelding preserves positions and the mathematical field, isolating the cost
+of indexed boundary complexity. Shrinking triangles by 0.7 or 0.9 creates real
+gaps and fractional fields. Separate tessellations contain 100K/1M tube faces
+and 131,072/2,097,152 octahedron faces. Generated meshes and their parameters
+are deterministic and require no third-party scanned data.
+
+\subsection{Accuracy and timing are separate experiments}
+All methods receive identical effective FP32 vertices and queries. The
+accuracy command first computes exhaustive FP64 point-to-triangle distances.
+It excludes distance $\leq0.01$ world units in cases 01/03 and $\leq0.002$ in
+case 02, before any winding evaluation. It still exports every row, and reports
+raw as well as filtered counts. A passing eligible set must be nonempty,
+entirely finite, meet the MAE limit and satisfy classification agreement using
+the strict rule $w>0.5$. Saved CPU expectations also check the FP64 reference.
+Finite-only error means cannot override an invalid eligible sample.
+The four scaling variants (100K to 2M faces) use every saved sample but a
+reduced $16\times9$ slice grid, because exhaustive FP64 distance and reference
+passes take minutes per method on the largest meshes; the tube variants also retain
+$64\times36$ slices from the first pass. All other slices use $64\times36$ or more.
+
+The headless benchmark performs no reference, exclusion or downsampling.
+Evaluators and buffers persist through one warmup and five measured runs
+(three or one measured run when a recorded budget requires it). The order
+alternates AB/BA. Completed GPU timestamps separate compute, transfer and
+readback. Phase boundaries include instrumentation and synchronization costs.
+Setup, host process CPU time and whole evaluation wall time are separate.
+We report raw invalid counts even when a value fingerprint repeats.
+
+Experiments use the RTX 3050 Ti Laptop GPU, NVIDIA driver 610.62 and Vulkan
+device API 1.4.341. Release disables validation for measurements; the independent
+Debug/Release test suites enable it where required. Both final suites pass
+52 tests. Resolution tests use each base manifest's fixed physical extent;
+the older \texttt{res-*} variants also change extent and therefore do not
+provide a controlled query-count ablation. Budgeted skipped steps are estimates,
+not measurements.
+
+\section{Results}
+\input{tables.tex}
+\begin{figure*}[t]
+ \centering\includegraphics[width=\textwidth]{../assets/three-comparisons.png}
+ \caption{The three primary comparisons, using a shared winding scale within
+ each pair. The robustness case is expected to agree visually: its contribution
+ is correction cost at matched accuracy. Excluded surface samples are gray;
+ numerical invalids are magenta. Numerical error views and all reference checks
+ are included in the evidence bundle.}
+ \Description{Paired winding-number heatmaps for the typical, edge-aligned and high-boundary testcase families.}
+\end{figure*}
+\subsection{Accuracy and robustness}
+Across the completed accuracy experiments, \AccuracyPassed\ of
+\AccuracyRows\ method/query-set rows meet the criteria; \AccuracyFailed\ miss
+them. Table~\ref{tab:accuracy} selects the primary slice results; the complete
+tables include saved fractional expectations, offsets and larger meshes.
+The aligned sample set checks 2,304 eligible positions and reports 648 local
+patches or 648 extra rays, with no direct fallbacks. Equal heatmaps are therefore
+consistent with a useful cost comparison, rather than evidence that robustness
+never ran. The uncorrected analytic open-triangle fixture retains a singular
+NaN, while both corrected methods recover $1/8$.
+
+\subsection{Native-resolution computation}
+For the typical mesh, the corrected methods use \TypicalRobust\ and
+\TypicalRetry\ ms of GPU computation, meeting the 16.6 ms target under these
+conditions. On the aligned octahedron, retries use \AlignedRetry\ ms and patch
+correction uses \AlignedRobust\ ms. The latter exposes the cost of constructing
+many local patches, rather than invalidating the accuracy of the method.
+Both corrected methods produce identical value fingerprints at native
+resolution in all three cases, so the difference between them is cost alone.
+The measured maximum tracked native corrected-method overhead is
+\NativeMemory\ MB, below 256 MB within the stated tracking scope.
+
+Case 03 confirms the expected limitation at native resolution. With
+$\lvert B\rvert/\lvert F\rvert=3$, retries take 9,079 ms against 8,987 ms
+for direct summation (0.99$\times$), patch correction 10,854 ms, and the
+uncorrected crossing-plus-cone formula 19,718 ms. Boundary-cone work exceeds
+the triangle loop it was meant to avoid, so neither ray-based method should be
+selected for such soups without a boundary-complexity check.
+
+Host work remains significant: the typical method wall times are
+\TypicalRobustWall/\TypicalRetryWall\ ms. Dense query packing, diagnostics,
+readback and host validation are included there, even though they are outside
+GPU compute timestamps. The paired viewer runs both methods sequentially and
+adds display work. Thus the native GPU target is met on selected workloads,
+but a 60 Hz stream of newly computed paired 1080p slices is not established.
+The demo uses a declared smaller query grid for interactive updates; the
+headless native-resolution results are never substituted with an upscale.
+
+\section{Ablations and limitations}
+\begin{figure*}[t]
+ \centering\includegraphics[width=\textwidth]{../assets/resolution_scaling.png}
+ \caption{GPU time versus query count at fixed slice extent. Each point is a
+ measured whole-field evaluation. Missing budgeted steps are listed in the raw
+ ladder index; extrapolations are not plotted as measured points.}
+ \Description{Resolution scaling curves for all methods across three testcase families.}
+\end{figure*}
+\begin{figure*}[t]
+ \centering\includegraphics[width=.48\textwidth]{../assets/sweep_01-typical.png}
+ \includegraphics[width=.48\textwidth]{../assets/sweep_03-high-boundary.png}
+ \caption{Triangle-count and boundary-count sweeps at $64\times36$ queries.
+ The boundary study changes indexed connectivity while retaining geometry, so
+ the curves isolate a cost that cannot be inferred from triangle count alone.}
+ \Description{Measured GPU time against triangle count and oriented boundary-edge count.}
+\end{figure*}
+Cone work is $O(Q\lvert B\rvert)$, whereas direct summation is
+$O(Q\lvert F\rvert)$. The soup family deliberately has
+$\lvert B\rvert/\lvert F\rvert=3$. It is a limitation study, not a promise of
+speedup on every input. The resolution and boundary ablations jointly explain
+why a closed-mesh result cannot be generalized to arbitrary triangle soup.
+The triangle-count sweep additionally separates acceleration-structure setup
+from repeated evaluation. The offset variants vary numerical degeneracy while
+keeping triangle count fixed.
+
+Retries do not provide a universal correctness guarantee. Entirely omitted
+crossings have no reported barycentric warning; the short proximity guard is
+not an exhaustive distance test. Bounded patches and candidate limits can
+select direct summation, so fallback frequency must accompany a speed claim.
+The on-surface field has no unique off-surface limit. Native raw invalids in
+the benchmark are retained and counted; filtered accuracy is a separate test.
+
+The memory tracker records actual application-owned \texttt{VkDeviceMemory}
+sizes, including AS construction scratch and working/staging storage on
+device-local heaps. Only original mesh vertex/index storage is excluded from
+the overhead target. Driver-private allocations, pipeline internals and
+swapchain allocations are outside this measure. Display profiles estimate
+swapchain image payload separately. A tracked pass is not a measurement of
+all physical VRAM usage.
+
+Our evidence is from one laptop GPU. Clock, thermal and power state can affect
+results; AB/BA order reduces one source of bias but does not eliminate these
+effects. FP64 references and CPU analytic checks improve confidence but do not
+prove exact arithmetic for every mesh. Further work should keep display fields
+on the GPU, reduce diagnostic readback, and evaluate additional hardware.
+
+\section{Reproducibility, attribution and conclusion}
+The repository supplies a one-command Windows build, deterministic testcase
+generation, 52 CPU/GPU tests, a budgeted experiment runner, machine-readable
+metrics, original figures, source hashes, the linked viewer and presentation
+materials. The final run identifier is \texttt{\RunIdentifier}. Its metadata
+names commit \texttt{831e0f2} with uncommitted changes because it started
+before the final commit; the recorded SHA-256 of every source and shader file
+matches commit \texttt{4632d06}, and one Release binary hash covers every
+resumed segment. Original
+full-resolution observations and before/after CSV checks are retained in the
+evidence archive. The report's complete CSV tables and selected raw JSON files
+are committed alongside the source; large generated meshes and full raw runs
+can be regenerated.
+
+Codex assisted checkpoints 1--15 and final optimization/material generation;
+Claude Code assisted the checkpoint-15 continuation and experiment scaffold.
+The AI-use log records suggestions, corrections and verification. Automated
+checks include independent CPU/analytic oracles, FP64 comparisons, bounds
+guards, cancellation, partial dispatches, phase accounting and Vulkan validation.
+The student authors must understand and defend the implementation themselves;
+generated notes or tests do not replace the oral examination or peer assessment.
+Procedural inputs contain no scanned personal data. The bundled JSON dependency
+retains its MIT notice; offline plotting dependencies and the LaTeX toolchain
+are attributed separately. The authors have not yet selected an open-source
+license for their own source.
+
+Bounded retries provide a useful engineering trade-off for observed edge and
+vertex degeneracy. Preserving face-order accumulation while changing execution
+and synchronization removes the dominant sparse-fallback bottleneck. Selected
+native GPU workloads meet the target, while local patch cost, boundary
+complexity and host/readback latency remain visible limits. These measured
+conditions, rather than a universal real-time or exactness claim, are the
+project's result.
+
+\begin{thebibliography}{3}
+\bibitem{xie2026} Peiyuan Xie, Christian Hafner, and Chris Wojtan. 2026.
+Fast and Exact Winding Numbers for Triangle Meshes.
+\emph{ACM Transactions on Graphics}. \url{https://doi.org/10.1145/3811339}.
+\bibitem{solidangle} A. Van Oosterom and J. Strackee. 1983.
+The Solid Angle of a Plane Triangle.
+\emph{IEEE Transactions on Biomedical Engineering} BME-30, 2, 125--126.
+\bibitem{vulkan} Khronos Group. Vulkan Specification, version 1.3 and later.
+Ray queries, synchronization2, specialization constants and timestamp queries.
+\url{https://docs.vulkan.org/spec/latest/index.html}.
+\end{thebibliography}
+\end{document}

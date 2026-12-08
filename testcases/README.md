@@ -165,10 +165,20 @@ every ray hits an edge exactly. Each 02 variant records this in
 
 Zero-gap unwelding changes topology but not geometry, so those variants have
 exactly the winding field of case 01; the generator asserts this. Only
-`small-hole` and `soup-shrink-*` have genuinely fractional fields and use
-`expected_samples: null`.
+`small-hole` and `soup-shrink-*` have genuinely fractional fields. Their saved
+samples come from `tools/generate_testcases/references.py` (checkpoint 16):
+FP64 brute force at the 64 x 36 pixel centres of each case's own slice,
+dropping points within the surface-exclusion distance (2,263 / 2,277 / 2,263
+samples, 539-842 of them away from 0 and 1). The same script writes
+`02-edge-vertex/variants/aligned-slice-64x36`, the base case-02 slice at
+64 x 36 with analytic values. Its plane z = 1 is a lattice plane, so every +x
+ray crosses the surface on a mesh edge. It shares the base mesh.
 
-Expected samples: case 01/03 use points on the knot centreline (`w = 1`) and
+Resolution ablation: the `res-*` variants change the slice extent together
+with the pixel count. For query-count scaling, use a base manifest with
+`--resolution W H`, which keeps the extent fixed (see `docs/REPORT.md`).
+
+Base expected samples: case 01/03 use points on the knot centreline (`w = 1`) and
 outside the bounding box (`w = 0`); case 02 uses analytic values
 (`|x|+|y|+|z| < 2`). All are checked against the float64 brute-force reference
 when generated.

@@ -1,0 +1,55 @@
+{
+  "seed": 20260601,
+  "preview_step": 6,
+  "stats": {
+    "vertices": 7922,
+    "faces": 15737,
+    "edges": 23584,
+    "euler_characteristic": 75,
+    "boundary_edges_B": 241,
+    "boundary_ratio_B_over_F": 0.01531422761644532,
+    "edges_used_once": 238,
+    "non_manifold_edges": 141,
+    "orientation_inconsistent_edges": 0,
+    "closed_consistent": false,
+    "signed_volume": 42.95237492054242,
+    "degenerate_faces": 0
+  },
+  "source": "Stanford Bunny, Stanford 3D Scanning Repository, Stanford University Computer Graphics Laboratory (http://graphics.stanford.edu/data/3Dscanrep/), bun_zipper_res2.ply",
+  "demo_only": true,
+  "scale_height": 6.0,
+  "original_stats": {
+    "vertices": 8171,
+    "faces": 16301,
+    "edges": 24363,
+    "euler_characteristic": 84,
+    "boundary_edges_B": 125,
+    "boundary_ratio_B_over_F": 0.007668241212195571,
+    "edges_used_once": 123,
+    "non_manifold_edges": 150,
+    "orientation_inconsistent_edges": 0,
+    "closed_consistent": false,
+    "signed_volume": 0.0007688513824830242,
+    "degenerate_faces": 0
+  },
+  "holes": [
+    {
+      "where": "back (max x)",
+      "center": [3.4270004469310713, -0.059594265849274075, 1.1606269073739721],
+      "radius": 0.55,
+      "faces_removed": 178
+    },
+    {
+      "where": "front (min x)",
+      "center": [-2.595194094284519, -0.06508711138207945, 3.4718033276804046],
+      "radius": 0.55,
+      "faces_removed": 184
+    },
+    {
+      "where": "top (max z)",
+      "center": [-0.8544553594138242, 0.13818732404827502, 5.105758483144639],
+      "radius": 0.55,
+      "faces_removed": 202
+    }
+  ]
+}

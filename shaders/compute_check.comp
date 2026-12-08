@@ -1,0 +1,20 @@
+#version 460
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, std430) writeonly buffer OutputValues {
+    uint values[];
+};
+
+layout(push_constant) uniform Parameters {
+    uint count;
+} parameters;
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    // The final workgroup may include invocations beyond the requested count.
+    if (index >= parameters.count) {
+        return;
+    }
+    values[index] = 3u * index + 7u;
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "01-typical/bunny-holes",
+  "status": "ready",
+  "purpose": "Demo only: scanned open mesh (Stanford Bunny, natural base holes plus three punched holes); shows fractional winding numbers around real openings in the viewer.",
+  "comparison": ["brute_force", "ray_retry"],
+  "mesh": "mesh.obj",
+  "slice": {
+    "origin": [0.345422, 0.0, 3.0],
+    "axis_u": [1.0, 0.0, 0.0],
+    "axis_v": [0.0, 0.0, 1.0],
+    "extent": [11.7333, 6.6],
+    "resolution": [1920, 1080]
+  },
+  "ray_direction": [1.0, 0.0, 0.0],
+  "retry": {
+    "barycentric_epsilon": 1e-05,
+    "max_retries": 2,
+    "directions": [[0.40824829, 0.577350269, 0.707106781], [0.620173673, 0.277350098, 0.733799386]],
+    "fallback": "brute_force"
+  },
+  "evaluation": {
+    "reference_precision": "float64",
+    "surface_exclusion_distance": 0.01,
+    "classification_threshold": 0.5,
+    "expected_samples": null
+  }
+}

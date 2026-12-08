@@ -18,6 +18,6 @@
     "reference_precision": "float64",
     "surface_exclusion_distance": 0.01,
     "classification_threshold": 0.5,
-    "expected_samples": null
+    "expected_samples": "expected_samples.csv"
   }
 }

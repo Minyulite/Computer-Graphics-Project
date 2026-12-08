@@ -1,0 +1,37 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common/solid_angle_fp32.glsl"
+layout(local_size_x=64) in;
+layout(set=0,binding=0,std430) readonly buffer Vertices { vec4 vertices[]; };
+layout(set=0,binding=1,std430) readonly buffer Faces { uvec4 faces[]; };
+layout(set=0,binding=2,std430) readonly buffer Queries { vec4 queries[]; };
+layout(set=0,binding=3,std430) buffer Accumulation { vec4 sums[]; };
+layout(push_constant) uniform Parameters { uint query_base,query_count,face_base,face_count,total_faces; } p;
+shared float angles[64];
+// One workgroup per compacted query. Lanes evaluate different faces, then lane
+// zero folds them in original face order; no parallel reduction/reassociation.
+void main() {
+    uint group=gl_WorkGroupID.x,lane=gl_LocalInvocationID.x;
+    if (group>=p.query_count) return;
+    uint index=p.query_base+group;
+    vec3 q=queries[index].xyz;
+    vec2 state=vec2(0);
+    if (lane==0 && p.face_base!=0) state=sums[index].xy;
+    for (uint tile=0;tile<p.face_count;tile+=64) {
+        uint f=tile+lane;
+        float angle=0;
+        if (f<p.face_count) {
+            uvec3 face=faces[p.face_base+f].xyz;
+            angle=triangle_solid_angle(vertices[face.x].xyz,vertices[face.y].xyz,vertices[face.z].xyz,q);
+        }
+        angles[lane]=angle; barrier();
+        if (lane==0) for (uint i=0;i<min(64u,p.face_count-tile);++i) {
+            precise float adjusted=angles[i]-state.y;
+            precise float updated=state.x+adjusted;
+            precise float error=(updated-state.x)-adjusted;
+            state=vec2(updated,error);
+        }
+        barrier();
+    }
+    if (lane==0) sums[index]=vec4(state,state.x*0.07957747154594766788,0);
+}

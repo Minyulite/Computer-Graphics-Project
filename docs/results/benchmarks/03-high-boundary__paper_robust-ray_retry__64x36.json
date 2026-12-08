@@ -1,0 +1,518 @@
+{
+  "accuracy_gate_evaluated": false,
+  "batch_limits": {
+    "brute_faces": 128,
+    "brute_queries": 2048,
+    "cone_pairs_per_dispatch": 262144,
+    "dispatches_per_submit": 64,
+    "patch_work_budget": 16777216,
+    "ray_candidate_work_budget": 67108864,
+    "ray_edge_tile_max": 1024,
+    "ray_queries_requested": 4096,
+    "readback_queries": 65536
+  },
+  "build": "Release",
+  "case_id": "03-high-boundary",
+  "effective_input_precision": "float32",
+  "first_to_second_mean_gpu_ratio": 1.160349914036815,
+  "gpu": {
+    "api": "1.4.341",
+    "driver": "NVIDIA / 610.62",
+    "name": "NVIDIA GeForce RTX 3050 Ti Laptop GPU"
+  },
+  "gpu_compute_target_ms": 16.6,
+  "iterations": 5,
+  "manifest": "D:/git/Computer-Graphics-Project/testcases/03-high-boundary/case.json",
+  "memory_scope": "application-owned VkDeviceMemory; excludes driver-private and swapchain allocations",
+  "memory_target_bytes": 256000000,
+  "mesh": "D:/git/Computer-Graphics-Project/testcases/03-high-boundary/mesh.obj",
+  "methods": [
+    {
+      "all_profiled_allocations_released": true,
+      "cpu_process_ms": {
+        "max": 15.625,
+        "mean": 3.125,
+        "median": 0.0,
+        "min": 0.0,
+        "p95": 15.625
+      },
+      "gpu_compute_ms": {
+        "max": 43.112608,
+        "mean": 43.0776768,
+        "median": 43.073056,
+        "min": 43.039104,
+        "p95": 43.112608
+      },
+      "gpu_compute_target_met": false,
+      "isolated_memory": {
+        "allocation_calls": 18,
+        "device_local_live_bytes": 6580048,
+        "device_local_peak_bytes": 6580048,
+        "device_local_peak_overhead_excluding_input_mesh_bytes": 5428048,
+        "free_calls": 18,
+        "live_by_kind_bytes": {
+          "acceleration": 1082880,
+          "display": 0,
+          "input_mesh": 1152000,
+          "working": 5157520
+        },
+        "live_bytes": 7392400,
+        "peak_bytes": 7392400,
+        "peak_overhead_excluding_input_mesh_bytes": 6240400
+      },
+      "method": "paper_robust",
+      "repeat_values_identical": true,
+      "run_wall_ms": {
+        "max": 48.1436,
+        "mean": 46.998020000000004,
+        "median": 46.7042,
+        "min": 46.4865,
+        "p95": 48.1436
+      },
+      "samples": [
+        {
+          "allocation_calls": 0,
+          "cpu_process_ms": 0.0,
+          "dispatches": 1024,
+          "evaluation_wall_ms": 46.4717,
+          "fingerprint": "9822d60960f85725",
+          "gpu_compute_ms": 43.096928,
+          "gpu_download_ms": 0.021471999999999998,
+          "gpu_phases_ms": {
+            "boundary": 43.080288,
+            "correction": 0.004352,
+            "fallback": 0.0,
+            "rays": 0.012288
+          },
+          "gpu_upload_ms": 0.009152,
+          "iteration": 0,
+          "position_in_order": 0,
+          "run_wall_ms": 46.4865,
+          "submissions": 18,
+          "work": {
+            "accepted_retry_queries": 0,
+            "exhausted_queries": 0,
+            "extra_retry_rays": 0,
+            "fallback_faces": 0,
+            "fallback_queries": 0,
+            "invalid": 0,
+            "patch_faces": 0,
+            "patch_queries": 0,
+            "queries": 2304,
+            "retried_queries": 0,
+            "warnings": 0
+          },
+          "workspace_reused": true
+        },
+        {
+          "allocation_calls": 0,
+          "cpu_process_ms": 15.625,
+          "dispatches": 1024,
+          "evaluation_wall_ms": 48.1288,
+          "fingerprint": "9822d60960f85725",
+          "gpu_compute_ms": 43.066688000000006,
+          "gpu_download_ms": 0.02064,
+          "gpu_phases_ms": {
+            "boundary": 43.050272,
+            "correction": 0.005312,
+            "fallback": 0.0,
+            "rays": 0.011104
+          },
+          "gpu_upload_ms": 0.008383999999999999,
+          "iteration": 1,
+          "position_in_order": 1,
+          "run_wall_ms": 48.1436,
+          "submissions": 18,
+          "work": {
+            "accepted_retry_queries": 0,
+            "exhausted_queries": 0,
+            "extra_retry_rays": 0,
+            "fallback_faces": 0,
+            "fallback_queries": 0,
+            "invalid": 0,
+            "patch_faces": 0,
+            "patch_queries": 0,
+            "queries": 2304,
+            "retried_queries": 0,
+            "warnings": 0
+          },
+          "workspace_reused": true
+        },
+        {
+          "allocation_calls": 0,
+          "cpu_process_ms": 0.0,
+          "dispatches": 1024,
+          "evaluation_wall_ms": 46.9399,
+          "fingerprint": "9822d60960f85725",
+          "gpu_compute_ms": 43.039104,
+          "gpu_download_ms": 0.021183999999999998,
+          "gpu_phases_ms": {
+            "boundary": 43.023552,
+            "correction": 0.004288,
+            "fallback": 0.0,
+            "rays": 0.011264
+          },
+          "gpu_upload_ms": 0.008864,
+          "iteration": 2,
+          "position_in_order": 0,
+          "run_wall_ms": 46.9528,
+          "submissions": 18,
+          "work": {
+            "accepted_retry_queries": 0,
+            "exhausted_queries": 0,
+            "extra_retry_rays": 0,
+            "fallback_faces": 0,
+            "fallback_queries": 0,
+            "invalid": 0,
+            "patch_faces": 0,
+            "patch_queries": 0,
+            "queries": 2304,
+            "retried_queries": 0,
+            "warnings": 0
+          },
+          "workspace_reused": true
+        },
+        {
+          "allocation_calls": 0,
+          "cpu_process_ms": 0.0,
+          "dispatches": 1024,
+          "evaluation_wall_ms": 46.6898,
+          "fingerprint": "9822d60960f85725",
+          "gpu_compute_ms": 43.073056,
+          "gpu_download_ms": 0.019615999999999998,
+          "gpu_phases_ms": {
+            "boundary": 43.056768,
+            "correction": 0.005152,
+            "fallback": 0.0,
+            "rays": 0.011136
+          },
+          "gpu_upload_ms": 0.00864,
+          "iteration": 3,
+          "position_in_order": 1,
+          "run_wall_ms": 46.7042,
+          "submissions": 18,
+          "work": {
+            "accepted_retry_queries": 0,
+            "exhausted_queries": 0,
+            "extra_retry_rays": 0,
+            "fallback_faces": 0,
+            "fallback_queries": 0,
+            "invalid": 0,
+            "patch_faces": 0,
+            "patch_queries": 0,
+            "queries": 2304,
+            "retried_queries": 0,
+            "warnings": 0
+          },
+          "workspace_reused": true
+        },
+        {
+          "allocation_calls": 0,
+          "cpu_process_ms": 0.0,
+          "dispatches": 1024,
+          "evaluation_wall_ms": 46.6888,
+          "fingerprint": "9822d60960f85725",
+          "gpu_compute_ms": 43.112608,
+          "gpu_download_ms": 0.019808,
+          "gpu_phases_ms": {
+            "boundary": 43.095616,
+            "correction": 0.005728,
+            "fallback": 0.0,
+            "rays": 0.011264
+          },
+          "gpu_upload_ms": 0.008511999999999999,
+          "iteration": 4,
+          "position_in_order": 0,
+          "run_wall_ms": 46.703,
+          "submissions": 18,
+          "work": {
+            "accepted_retry_queries": 0,
+            "exhausted_queries": 0,
+            "extra_retry_rays": 0,
+            "fallback_faces": 0,
+            "fallback_queries": 0,
+            "invalid": 0,
+            "patch_faces": 0,
+            "patch_queries": 0,
+            "queries": 2304,
+            "retried_queries": 0,
+            "warnings": 0
+          },
+          "workspace_reused": true
+        }
+      ],
+      "setup_wall_ms": 531.3516,
+      "tracked_device_overhead_target_met": true
+    },
+    {
+      "all_profiled_allocations_released": true,
+      "cpu_process_ms": {
+        "max": 0.0,
+        "mean": 0.0,
+        "median": 0.0,
+        "min": 0.0,
+        "p95": 0.0
+      },
+      "gpu_compute_ms": {
+        "max": 37.964831999999994,
+        "mean": 37.1247296,
+        "median": 37.93100799999999,
+        "min": 35.858176,
+        "p95": 37.964831999999994
+      },
+      "gpu_compute_target_met": false,
+      "isolated_memory": {
+        "allocation_calls": 17,
+        "device_local_live_bytes": 4570768,
+        "device_local_peak_bytes": 4570768,
+        "device_local_peak_overhead_excluding_input_mesh_bytes": 3418768,
+        "free_calls": 17,
+        "live_by_kind_bytes": {
+          "acceleration": 1082880,
+          "display": 0,
+          "input_mesh": 1152000,
+          "working": 2521376
+        },
+        "live_bytes": 4756256,
+        "peak_bytes": 5614080,
+        "peak_overhead_excluding_input_mesh_bytes": 4462080
+      },
+      "method": "ray_retry",
+      "repeat_values_identical": true,
+      "run_wall_ms": {
+        "max": 40.7398,
+        "mean": 39.76848,
+        "median": 39.9968,
+        "min": 38.6297,
+        "p95": 40.7398
+      },
+      "samples": [
+        {
+          "allocation_calls": 0,
+          "cpu_process_ms": 0.0,
+          "dispatches": 512,
+          "evaluation_wall_ms": 40.7163,
+          "fingerprint": "9822d60960f85725",
+          "gpu_compute_ms": 37.964831999999994,
+          "gpu_download_ms": 0.014783999999999999,
+          "gpu_phases_ms": {
+            "cones": 37.951359999999994,
+            "decisions": 0.002208,
+            "fallback": 0.0,
+            "traces_guards": 0.011264
+          },
+          "gpu_upload_ms": 0.007456,
+          "iteration": 0,
+          "position_in_order": 1,
+          "run_wall_ms": 40.7398,
+          "submissions": 10,
+          "work": {
+            "accepted_retry_queries": 0,
+            "exhausted_queries": 0,
+            "extra_retry_rays": 0,
+            "fallback_faces": 0,
+            "fallback_queries": 0,
+            "invalid": 0,
+            "patch_faces": 0,
+            "patch_queries": 0,
+            "queries": 2304,
+            "retried_queries": 0,
+            "warnings": 0
+          },
+          "workspace_reused": true
+        },
+        {
+          "allocation_calls": 0,
+          "cpu_process_ms": 0.0,
+          "dispatches": 512,
+          "evaluation_wall_ms": 38.614,
+          "fingerprint": "9822d60960f85725",
+          "gpu_compute_ms": 35.858176,
+          "gpu_download_ms": 0.015007999999999999,
+          "gpu_phases_ms": {
+            "cones": 35.845408,
+            "decisions": 0.0019199999999999998,
+            "fallback": 0.0,
+            "traces_guards": 0.010848
+          },
+          "gpu_upload_ms": 0.007168,
+          "iteration": 1,
+          "position_in_order": 0,
+          "run_wall_ms": 38.6297,
+          "submissions": 10,
+          "work": {
+            "accepted_retry_queries": 0,
+            "exhausted_queries": 0,
+            "extra_retry_rays": 0,
+            "fallback_faces": 0,
+            "fallback_queries": 0,
+            "invalid": 0,
+            "patch_faces": 0,
+            "patch_queries": 0,
+            "queries": 2304,
+            "retried_queries": 0,
+            "warnings": 0
+          },
+          "workspace_reused": true
+        },
+        {
+          "allocation_calls": 0,
+          "cpu_process_ms": 0.0,
+          "dispatches": 512,
+          "evaluation_wall_ms": 40.246,
+          "fingerprint": "9822d60960f85725",
+          "gpu_compute_ms": 37.95094400000001,
+          "gpu_download_ms": 0.01456,
+          "gpu_phases_ms": {
+            "cones": 37.936448000000006,
+            "decisions": 0.002208,
+            "fallback": 0.0,
+            "traces_guards": 0.012288
+          },
+          "gpu_upload_ms": 0.006912,
+          "iteration": 2,
+          "position_in_order": 1,
+          "run_wall_ms": 40.2607,
+          "submissions": 10,
+          "work": {
+            "accepted_retry_queries": 0,
+            "exhausted_queries": 0,
+            "extra_retry_rays": 0,
+            "fallback_faces": 0,
+            "fallback_queries": 0,
+            "invalid": 0,
+            "patch_faces": 0,
+            "patch_queries": 0,
+            "queries": 2304,
+            "retried_queries": 0,
+            "warnings": 0
+          },
+          "workspace_reused": true
+        },
+        {
+          "allocation_calls": 0,
+          "cpu_process_ms": 0.0,
+          "dispatches": 512,
+          "evaluation_wall_ms": 39.1995,
+          "fingerprint": "9822d60960f85725",
+          "gpu_compute_ms": 35.918688,
+          "gpu_download_ms": 0.014655999999999999,
+          "gpu_phases_ms": {
+            "cones": 35.905728,
+            "decisions": 0.001952,
+            "fallback": 0.0,
+            "traces_guards": 0.011007999999999999
+          },
+          "gpu_upload_ms": 0.007168,
+          "iteration": 3,
+          "position_in_order": 0,
+          "run_wall_ms": 39.2154,
+          "submissions": 10,
+          "work": {
+            "accepted_retry_queries": 0,
+            "exhausted_queries": 0,
+            "extra_retry_rays": 0,
+            "fallback_faces": 0,
+            "fallback_queries": 0,
+            "invalid": 0,
+            "patch_faces": 0,
+            "patch_queries": 0,
+            "queries": 2304,
+            "retried_queries": 0,
+            "warnings": 0
+          },
+          "workspace_reused": true
+        },
+        {
+          "allocation_calls": 0,
+          "cpu_process_ms": 0.0,
+          "dispatches": 512,
+          "evaluation_wall_ms": 39.9804,
+          "fingerprint": "9822d60960f85725",
+          "gpu_compute_ms": 37.93100799999999,
+          "gpu_download_ms": 0.015392,
+          "gpu_phases_ms": {
+            "cones": 37.916959999999996,
+            "decisions": 0.0017599999999999998,
+            "fallback": 0.0,
+            "traces_guards": 0.012288
+          },
+          "gpu_upload_ms": 0.006751999999999999,
+          "iteration": 4,
+          "position_in_order": 1,
+          "run_wall_ms": 39.9968,
+          "submissions": 10,
+          "work": {
+            "accepted_retry_queries": 0,
+            "exhausted_queries": 0,
+            "extra_retry_rays": 0,
+            "fallback_faces": 0,
+            "fallback_queries": 0,
+            "invalid": 0,
+            "patch_faces": 0,
+            "patch_queries": 0,
+            "queries": 2304,
+            "retried_queries": 0,
+            "warnings": 0
+          },
+          "workspace_reused": true
+        }
+      ],
+      "setup_wall_ms": 226.2562,
+      "tracked_device_overhead_target_met": true
+    }
+  ],
+  "order": "alternating AB/BA after warmups",
+  "paired_cache_memory": {
+    "allocation_calls": 35,
+    "device_local_live_bytes": 11150816,
+    "device_local_peak_bytes": 11150816,
+    "device_local_peak_overhead_excluding_input_mesh_bytes": 8846816,
+    "free_calls": 10,
+    "live_by_kind_bytes": {
+      "acceleration": 2165760,
+      "display": 0,
+      "input_mesh": 2304000,
+      "working": 7678896
+    },
+    "live_bytes": 12148656,
+    "peak_bytes": 12148656,
+    "peak_overhead_excluding_input_mesh_bytes": 9844656
+  },
+  "paired_mean_gpu_compute_ms": 80.2024064,
+  "queries": 2304,
+  "query_generation_wall_ms": 0.0492,
+  "ray_direction": [
+    1.0,
+    0.0,
+    0.0
+  ],
+  "resolution": [
+    64,
+    36
+  ],
+  "schema_version": 1,
+  "slice": {
+    "axis_u": [
+      1.0,
+      0.0,
+      0.0
+    ],
+    "axis_v": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "extent": [
+      12.8,
+      7.2
+    ],
+    "origin": [
+      0.51,
+      0.0,
+      0.6
+    ]
+  },
+  "validation": false,
+  "warmups": 1
+}

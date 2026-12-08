@@ -1,0 +1,35 @@
+﻿{
+    "started":  "2026-12-08T17:39:39",
+    "commit":  "831e0f2",
+    "branch":  "feat/coding",
+    "uncommitted_changes":  true,
+    "powershell":  "5.1.26100.9818",
+    "quick":  false,
+    "skip_scale":  false,
+    "step_budget_minutes":  1,
+    "full_resolution_budget_minutes":  3,
+    "manifests":  [
+                      "testcases/01-typical/case.json",
+                      "testcases/01-typical/variants/scale-100k/case.json",
+                      "testcases/01-typical/variants/scale-1m/case.json",
+                      "testcases/01-typical/variants/small-hole/case.json",
+                      "testcases/02-edge-vertex/case.json",
+                      "testcases/02-edge-vertex/variants/aligned-slice-64x36/case.json",
+                      "testcases/02-edge-vertex/variants/offset-1e-03/case.json",
+                      "testcases/02-edge-vertex/variants/offset-1e-04/case.json",
+                      "testcases/02-edge-vertex/variants/offset-1e-05/case.json",
+                      "testcases/02-edge-vertex/variants/offset-1e-06/case.json",
+                      "testcases/02-edge-vertex/variants/scale-131k/case.json",
+                      "testcases/02-edge-vertex/variants/scale-2m/case.json",
+                      "testcases/03-high-boundary/case.json",
+                      "testcases/03-high-boundary/variants/soup-shrink-0.7/case.json",
+                      "testcases/03-high-boundary/variants/soup-shrink-0.9/case.json",
+                      "testcases/03-high-boundary/variants/unweld-r0.001/case.json",
+                      "testcases/03-high-boundary/variants/unweld-r0.01/case.json",
+                      "testcases/03-high-boundary/variants/unweld-r0.1/case.json",
+                      "testcases/03-high-boundary/variants/unweld-r1.0/case.json"
+                  ],
+    "skipped_manifests":  [
+
+                          ]
+}

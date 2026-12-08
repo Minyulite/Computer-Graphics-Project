@@ -1,0 +1,222 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+#include "common/solid_angle_fp32.glsl"
+#include "common/ray_proximity.glsl"
+layout(local_size_x=64) in;
+layout(constant_id=0) const uint phase=0;
+layout(set=0,binding=0) uniform accelerationStructureEXT scene;
+layout(set=0,binding=1,std430) readonly buffer Vertices { vec4 vertices[]; };
+layout(set=0,binding=2,std430) readonly buffer Faces { uint indices[]; };
+layout(set=0,binding=3,std430) readonly buffer Edges { uvec4 edges[]; };
+layout(set=0,binding=4,std430) readonly buffer Topology { uint topology[]; };
+layout(set=0,binding=5,std430) readonly buffer Queries { vec4 queries[]; };
+struct Sample {
+    vec4 sums;       // cone of remaining mesh + compensation, patch surface + compensation
+    vec4 field;      // value, min barycentric, patch cone + compensation
+    uvec4 raw;       // back, front, near-edge, flags
+    uvec4 correction;     // selected face count, retained back/front, fallback faces
+    vec4 diagnostic; // original cone + compensation, auxiliary winding, nearest t
+};
+layout(set=0,binding=6,std430) buffer Results { Sample results[]; };
+layout(set=0,binding=7,std430) buffer Scratch { uint selected[]; };
+layout(push_constant) uniform Parameters {
+    vec4 direction;
+    uint base,count,tile_base,tile_count;
+    uint total_edges,total_faces,phase,patch_capacity;
+    uint face_edges_offset,candidate_limit;
+    float t_max,epsilon;
+    float proximity;
+    uint reserved0,reserved1,reserved2;
+} p;
+
+uvec3 face(uint id) { return uvec3(indices[3*id],indices[3*id+1],indices[3*id+2]); }
+bool finite(float x) { return !isnan(x) && !isinf(x); }
+bool fallback_needed(Sample s) { return (s.raw.w & (1u|2u|16u|128u|512u))!=0; }
+void accumulate(inout float sum,inout float correction,float value) {
+    precise float adjusted=value-correction;
+    precise float updated=sum+adjusted;
+    precise float error=(updated-sum)-adjusted;
+    sum=updated; correction=error;
+}
+void add_face(uint slot,inout Sample s,uint id) {
+    if ((s.raw.w&128u)!=0) return;
+    uint start=slot*p.patch_capacity;
+    for (uint i=0;i<s.correction.x;++i) if (selected[start+i]==id) return;
+    if (s.correction.x==p.patch_capacity) { s.raw.w|=128u; return; }
+    selected[start+s.correction.x]=id; ++s.correction.x;
+}
+void add_vertex(uint slot,inout Sample s,uint vertex) {
+    for (uint i=topology[vertex];i<topology[vertex+1] && (s.raw.w&128u)==0;++i)
+        add_face(slot,s,topology[i]);
+}
+void add_neighborhood(uint slot,inout Sample s,uint primitive,vec3 weights) {
+    uvec3 f=face(primitive);
+    bvec3 near=lessThanEqual(weights,vec3(p.epsilon));
+    uint zeros=uint(near.x)+uint(near.y)+uint(near.z);
+    // Two small weights identify a vertex; one identifies the opposite edge.
+    for (uint i=0;i<3;++i) if (!near[i] || zeros==3) add_vertex(slot,s,f[i]);
+    // Keep the observed triangle even for nonstandard negative barycentrics.
+    add_face(slot,s,primitive);
+}
+bool contains(uint slot,uint count,uint id) {
+    uint low=0,high=count,start=slot*p.patch_capacity;
+    while (low<high) {
+        uint mid=low+(high-low)/2,value=selected[start+mid];
+        if (value<id) low=mid+1; else high=mid;
+    }
+    return low<count && selected[start+low]==id;
+}
+float surface_angle(uvec3 f,vec3 q) {
+    return triangle_solid_angle(vertices[f.x].xyz,vertices[f.y].xyz,vertices[f.z].xyz,q);
+}
+float closing_angle(uint from,uint to,vec3 q,vec3 apex,float length_apex) {
+    return cone_solid_angle(apex,length_apex,vertices[to].xyz-q,vertices[from].xyz-q);
+}
+
+void trace_initial(uint slot,vec3 q,inout Sample s) {
+    // Vulkan traversal can omit a t=0 intersection. A short guard segment
+    // straddling q detects nearby crossings for the paper's direct fallback.
+    // The winding query and the primary crossing ray still start at q.
+    if (nearby_crossing(scene,q,p.direction.xyz,p.proximity)) s.raw.w|=16u;
+    rayQueryEXT ray;
+    rayQueryInitializeEXT(ray,scene,gl_RayFlagsNoOpaqueEXT,0xff,q,0,p.direction.xyz,p.t_max);
+    while (rayQueryProceedEXT(ray)) {
+        if (rayQueryGetIntersectionTypeEXT(ray,false)!=gl_RayQueryCandidateIntersectionTriangleEXT) { s.raw.w|=2u; continue; }
+        if (s.raw.x+s.raw.y==p.candidate_limit) { s.raw.w|=1u; rayQueryTerminateEXT(ray); break; }
+        if (rayQueryGetIntersectionFrontFaceEXT(ray,false)) ++s.raw.y; else ++s.raw.x;
+        vec2 uv=rayQueryGetIntersectionBarycentricsEXT(ray,false);
+        vec3 weights=vec3(1-uv.x-uv.y,uv);
+        float smallest=min(weights.x,min(weights.y,weights.z));
+        s.field.y=min(s.field.y,smallest);
+        float t=rayQueryGetIntersectionTEXT(ray,false);
+        s.diagnostic.w=min(s.diagnostic.w,t);
+        if (t==0 || t*length(p.direction.xyz)<=p.proximity) s.raw.w|=16u;
+        if (smallest<=p.epsilon) {
+            ++s.raw.z; s.raw.w|=8u;
+            add_neighborhood(slot,s,rayQueryGetIntersectionPrimitiveIndexEXT(ray,false),weights);
+        }
+    }
+}
+
+void prepare_patch(uint slot,vec3 q,vec3 apex,float apex_length,inout Sample s) {
+    if (fallback_needed(s)) return;
+    s.correction.yz=s.raw.xy;
+    if (s.correction.x==0) { s.sums.xy=s.diagnostic.xy; return; }
+    s.raw.w|=32u;
+    uint start=slot*p.patch_capacity;
+    for (uint i=1;i<s.correction.x;++i) {
+        uint value=selected[start+i],j=i;
+        while (j>0 && selected[start+j-1]>value) { selected[start+j]=selected[start+j-1]; --j; }
+        selected[start+j]=value;
+    }
+    // Recount only the unselected triangles. An interior hit in the patch must
+    // be removed too, even if another hit was what triggered patch selection.
+    s.correction.yz=uvec2(0);
+    rayQueryEXT ray;
+    rayQueryInitializeEXT(ray,scene,gl_RayFlagsNoOpaqueEXT,0xff,q,0,p.direction.xyz,p.t_max);
+    uint visits=0;
+    while (rayQueryProceedEXT(ray)) {
+        if (rayQueryGetIntersectionTypeEXT(ray,false)!=gl_RayQueryCandidateIntersectionTriangleEXT) { s.raw.w|=2u; continue; }
+        if (visits==p.candidate_limit) { s.raw.w|=1u; rayQueryTerminateEXT(ray); break; }
+        ++visits;
+        uint primitive=rayQueryGetIntersectionPrimitiveIndexEXT(ray,false);
+        if (contains(slot,s.correction.x,primitive)) continue;
+        vec2 uv=rayQueryGetIntersectionBarycentricsEXT(ray,false);
+        if (min(min(uv.x,uv.y),1-uv.x-uv.y)<=p.epsilon) s.raw.w|=512u;
+        if (rayQueryGetIntersectionFrontFaceEXT(ray,false)) ++s.correction.z; else ++s.correction.y;
+    }
+    for (uint i=0;i<s.correction.x;++i) {
+        uint primitive=selected[start+i]; uvec3 f=face(primitive);
+        accumulate(s.sums.z,s.sums.w,surface_angle(f,q));
+        for (uint k=0;k<3;++k) {
+            uint from=f[k],to=f[(k+1)%3];
+            if (from==to) continue;
+            int weight=0; bool owner=true;
+            // Every use of this indexed edge is incident on `from`. Scan its
+            // existing vertex CSR instead of all patch faces, retaining the
+            // same sorted-face owner and signed multiplicity. Repeated vertex
+            // IDs can repeat a face in CSR; count that face only once here.
+            uint previous=0xffffffffu;
+            for (uint j=topology[from];j<topology[from+1];++j) {
+                uint other_id=topology[j];
+                if (other_id==previous) continue;
+                previous=other_id;
+                if (!contains(slot,s.correction.x,other_id)) continue;
+                uvec3 other=face(other_id);
+                for (uint l=0;l<3;++l) {
+                    uint a=other[l],b=other[(l+1)%3];
+                    bool same=a==from && b==to,opposite=a==to && b==from;
+                    if (!same && !opposite) continue;
+                    weight+=same ? 1:-1;
+                    if (other_id<primitive || (other_id==primitive && l<k)) owner=false;
+                }
+            }
+            if (!owner || weight==0) continue;
+            float cap=float(weight)*closing_angle(from,to,q,apex,apex_length);
+            accumulate(s.field.z,s.field.w,cap);
+            if (topology[p.face_edges_offset+3*primitive+k]==0xffffffffu)
+                accumulate(s.sums.x,s.sums.y,-cap);
+        }
+    }
+}
+
+void finish_patch(inout Sample s) {
+    const float inv_four_pi=0.07957747154594766788;
+    bool direct=fallback_needed(s);
+    if (!direct && s.correction.x!=0 && finite(s.sums.z) && finite(s.field.z) && finite(s.diagnostic.x)) {
+        float auxiliary=(s.sums.z+s.field.z)*inv_four_pi;
+        s.diagnostic.z=auxiliary;
+        if (abs(auxiliary-round(auxiliary))>0.001) { s.raw.w|=512u; direct=true; }
+        else s.field.x=float(int(s.correction.y)-int(s.correction.z))+round(auxiliary)-s.diagnostic.x*inv_four_pi;
+    } else if (!direct && finite(s.sums.x) && finite(s.sums.z)) {
+        // Algebraically cancel shared cone chains before evaluating them.
+        // This is essential if q lies on a closing cone but not on M itself.
+        if (s.correction.x!=0) s.raw.w|=1024u;
+        s.field.x=float(int(s.correction.y)-int(s.correction.z))+(s.sums.z-s.sums.x)*inv_four_pi;
+    } else direct=true;
+    if (direct || !finite(s.field.x)) { s.raw.w|=64u; s.sums.xy=vec2(0); s.field.x=invalid_angle(); }
+}
+
+void main() {
+    uint slot=gl_GlobalInvocationID.x+p.reserved0;
+    if (slot>=p.count || slot>=p.reserved1) return;
+    vec3 q=queries[p.base+slot].xyz;
+    Sample s;
+    if (phase==0) {
+        s=Sample(vec4(0),vec4(invalid_angle(),uintBitsToFloat(0x7f800000u),0,0),
+                 uvec4(0),uvec4(0),vec4(0,0,invalid_angle(),uintBitsToFloat(0x7f800000u)));
+        trace_initial(slot,q,s);
+    } else {
+        s=results[slot];
+        bool valid=true;
+        vec3 apex=scaled_direction(-p.direction.xyz,valid); float apex_length=length(apex);
+        if (phase==1 && !fallback_needed(s)) {
+            for (uint i=0;i<p.tile_count;++i) {
+                uvec4 edge=edges[p.tile_base+i];
+                float cap=float(edge.z)*closing_angle(edge.x,edge.y,q,apex,apex_length);
+                if (!finite(cap)) { s.raw.w|=4u; add_vertex(slot,s,edge.x); add_vertex(slot,s,edge.y); }
+                if (length(vertices[edge.x].xyz-q)<=p.proximity || length(vertices[edge.y].xyz-q)<=p.proximity) s.raw.w|=16u;
+                accumulate(s.diagnostic.x,s.diagnostic.y,cap);
+            }
+        } else if (phase==2) prepare_patch(slot,q,apex,apex_length,s);
+        else if (phase==3 && s.correction.x!=0 && !fallback_needed(s)) {
+            for (uint i=0;i<p.tile_count;++i) {
+                uvec4 edge=edges[p.tile_base+i]; int weight=int(edge.z);
+                uint offset=edge.w,count=topology[offset];
+                for (uint j=0;j<count;++j) if (contains(slot,s.correction.x,topology[offset+1+2*j]))
+                    weight-=topology[offset+2+2*j]!=0 ? 1:-1;
+                if (weight!=0) accumulate(s.sums.x,s.sums.y,float(weight)*closing_angle(edge.x,edge.y,q,apex,apex_length));
+            }
+        } else if (phase==4) finish_patch(s);
+        else if (phase==5 && (s.raw.w&64u)!=0) {
+            for (uint i=0;i<p.tile_count;++i) accumulate(s.sums.x,s.sums.y,surface_angle(face(p.tile_base+i),q));
+            if (p.tile_base+p.tile_count==p.total_faces) {
+                s.correction.w=p.total_faces;
+                s.field.x=s.sums.x*0.07957747154594766788;
+                if (!finite(s.field.x)) s.raw.w|=256u;
+            }
+        }
+    }
+    results[slot]=s;
+}

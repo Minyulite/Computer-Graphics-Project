@@ -1,0 +1,270 @@
+{
+  "barycentric_epsilon": 9.999999747378752e-06,
+  "batch_limits": {
+    "brute_force_faces": 128,
+    "brute_force_queries": 2048,
+    "cone_pairs_per_dispatch": 262144,
+    "dispatches_per_submit": 64,
+    "distance_faces": 1024,
+    "distance_queries": 64,
+    "patch_work_budget": 16777216,
+    "ray_candidate_cap": 65536,
+    "ray_candidate_work_budget": 67108864,
+    "ray_edges": 1024,
+    "ray_queries_requested": 4096,
+    "readback_queries": 65536,
+    "robust_patch_capacity": 64
+  },
+  "build": "Release",
+  "case_id": "01-typical/small-hole",
+  "classification_rule": "w > classification_threshold",
+  "classification_threshold": 0.5,
+  "distance_method": "Vulkan float64 exhaustive point-to-triangle minimum",
+  "distance_timing": {
+    "compute_ms": 2345.3615999999993,
+    "dispatches": 684,
+    "download_ms": 0.007711999999999999,
+    "upload_ms": 0.056416,
+    "wall_ms": 2558.5805
+  },
+  "effective_directions": [
+    [
+      1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.40824827551841736,
+      0.5773502588272095,
+      0.7071067690849304
+    ],
+    [
+      0.6201736927032471,
+      0.2773500978946686,
+      0.733799397945404
+    ]
+  ],
+  "effective_input_precision": "float32",
+  "eligible": 2263,
+  "excluded": 41,
+  "exclusion_rule": "distance <= surface_exclusion_distance",
+  "gpu": {
+    "api": "1.4.341",
+    "driver": "NVIDIA / 610.62",
+    "name": "NVIDIA GeForce RTX 3050 Ti Laptop GPU",
+    "shader_float64": true
+  },
+  "manifest": "D:/git/Computer-Graphics-Project/testcases/01-typical/variants/small-hole/case.json",
+  "mask_computed_before_winding": true,
+  "max_retries": 2,
+  "mesh": "D:/git/Computer-Graphics-Project/testcases/01-typical/variants/small-hole/mesh.obj",
+  "method_order": [
+    "paper_robust",
+    "ray_retry"
+  ],
+  "methods": [
+    {
+      "distance_filtered": {
+        "classification_agreement": 1.0,
+        "classification_agreements": 2263,
+        "excluded": 41,
+        "finite_pairs": 2263,
+        "mae_finite_pairs": 7.704541293719282e-09,
+        "max_error_finite_pairs": 1.1297498458961996e-07,
+        "nonfinite_errors": 0,
+        "nonfinite_reference": 0,
+        "nonfinite_values": 0,
+        "passed": true,
+        "selected": 2263,
+        "total": 2304
+      },
+      "gpu_phases_ms": {
+        "boundary": 0.019456,
+        "correction": 0.007168,
+        "fallback": 0.0,
+        "rays": 0.011776
+      },
+      "method": "paper_robust",
+      "raw": {
+        "classification_agreement": 1.0,
+        "classification_agreements": 2304,
+        "excluded": 0,
+        "finite_pairs": 2304,
+        "mae_finite_pairs": 7.748628962522633e-09,
+        "max_error_finite_pairs": 1.1297498458961996e-07,
+        "nonfinite_errors": 0,
+        "nonfinite_reference": 0,
+        "nonfinite_values": 0,
+        "passed": true,
+        "selected": 2304,
+        "total": 2304
+      },
+      "separate_setup_wall_ms": 528.9676,
+      "timing": {
+        "compute_ms": 0.0384,
+        "dispatches": 6,
+        "download_ms": 0.020064,
+        "submissions": 2,
+        "upload_ms": 0.009888,
+        "wall_ms": 1.1722,
+        "workspace_reused": false
+      },
+      "work_all_queries": {
+        "accepted_retry_queries": 0,
+        "counted_candidates": null,
+        "exhausted_queries": 0,
+        "extra_retry_rays": 0,
+        "fallback_faces": 0,
+        "fallback_fraction": 0.0,
+        "fallback_queries": 0,
+        "invalid_values": 0,
+        "main_rays": null,
+        "max_attempts": 0,
+        "max_patch_faces": 0,
+        "patch_faces": 0,
+        "patch_fraction": 0.0,
+        "patch_queries": 0,
+        "queries": 2304,
+        "retried_fraction": 0.0,
+        "retried_queries": 0,
+        "warning_queries": 0
+      },
+      "work_eligible_queries": {
+        "accepted_retry_queries": 0,
+        "counted_candidates": null,
+        "exhausted_queries": 0,
+        "extra_retry_rays": 0,
+        "fallback_faces": 0,
+        "fallback_fraction": 0.0,
+        "fallback_queries": 0,
+        "invalid_values": 0,
+        "main_rays": null,
+        "max_attempts": 0,
+        "max_patch_faces": 0,
+        "patch_faces": 0,
+        "patch_fraction": 0.0,
+        "patch_queries": 0,
+        "queries": 2263,
+        "retried_fraction": 0.0,
+        "retried_queries": 0,
+        "warning_queries": 0
+      }
+    },
+    {
+      "distance_filtered": {
+        "classification_agreement": 1.0,
+        "classification_agreements": 2263,
+        "excluded": 41,
+        "finite_pairs": 2263,
+        "mae_finite_pairs": 7.704541293719282e-09,
+        "max_error_finite_pairs": 1.1297498458961996e-07,
+        "nonfinite_errors": 0,
+        "nonfinite_reference": 0,
+        "nonfinite_values": 0,
+        "passed": true,
+        "selected": 2263,
+        "total": 2304
+      },
+      "gpu_phases_ms": {
+        "cones": 0.014336,
+        "decisions": 0.002048,
+        "fallback": 0.0,
+        "traces_guards": 0.011264
+      },
+      "method": "ray_retry",
+      "raw": {
+        "classification_agreement": 1.0,
+        "classification_agreements": 2304,
+        "excluded": 0,
+        "finite_pairs": 2304,
+        "mae_finite_pairs": 7.748628962522633e-09,
+        "max_error_finite_pairs": 1.1297498458961996e-07,
+        "nonfinite_errors": 0,
+        "nonfinite_reference": 0,
+        "nonfinite_values": 0,
+        "passed": true,
+        "selected": 2304,
+        "total": 2304
+      },
+      "separate_setup_wall_ms": 298.7246,
+      "timing": {
+        "compute_ms": 0.027648,
+        "dispatches": 3,
+        "download_ms": 0.017183999999999998,
+        "submissions": 2,
+        "upload_ms": 0.007424,
+        "wall_ms": 0.9125,
+        "workspace_reused": false
+      },
+      "work_all_queries": {
+        "accepted_retry_queries": 0,
+        "counted_candidates": 3150,
+        "exhausted_queries": 0,
+        "extra_retry_rays": 0,
+        "fallback_faces": 0,
+        "fallback_fraction": 0.0,
+        "fallback_queries": 0,
+        "invalid_values": 0,
+        "main_rays": 2304,
+        "max_attempts": 1,
+        "max_patch_faces": 0,
+        "patch_faces": 0,
+        "patch_fraction": 0.0,
+        "patch_queries": 0,
+        "queries": 2304,
+        "retried_fraction": 0.0,
+        "retried_queries": 0,
+        "warning_queries": 0
+      },
+      "work_eligible_queries": {
+        "accepted_retry_queries": 0,
+        "counted_candidates": 3071,
+        "exhausted_queries": 0,
+        "extra_retry_rays": 0,
+        "fallback_faces": 0,
+        "fallback_fraction": 0.0,
+        "fallback_queries": 0,
+        "invalid_values": 0,
+        "main_rays": 2263,
+        "max_attempts": 1,
+        "max_patch_faces": 0,
+        "patch_faces": 0,
+        "patch_fraction": 0.0,
+        "patch_queries": 0,
+        "queries": 2263,
+        "retried_fraction": 0.0,
+        "retried_queries": 0,
+        "warning_queries": 0
+      }
+    }
+  ],
+  "passed": true,
+  "queries": 2304,
+  "query_source": "slice",
+  "reference": "Vulkan float64 brute force",
+  "reference_timing": {
+    "compute_ms": 656.8956479999999,
+    "dispatches": 300,
+    "download_ms": 0.008512,
+    "submissions": 5,
+    "upload_ms": 0.008576,
+    "wall_ms": 716.1011,
+    "workspace_reused": false
+  },
+  "resolution": [
+    64,
+    36
+  ],
+  "retry_schedule_source": "defaults",
+  "schema_version": 1,
+  "surface_exclusion_distance": 0.01,
+  "targets": {
+    "all_selected_pairs_must_be_finite": true,
+    "classification_agreement_min": 0.9999,
+    "empty_selection_passes": false,
+    "mae_max": 0.0001
+  },
+  "timing_scope": "single correctness run; not a warm performance benchmark",
+  "triangles": 19171,
+  "vertices": 9594
+}

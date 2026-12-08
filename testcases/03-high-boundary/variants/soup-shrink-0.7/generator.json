@@ -15,5 +15,15 @@
     "signed_volume": 32.832014909490304,
     "degenerate_faces": 0
   },
-  "shrink_factor": 0.7
+  "shrink_factor": 0.7,
+  "expected_samples": {
+    "source": "tools/generate_testcases/references.py (float64 brute force on float32-effective inputs)",
+    "grid": [64, 36],
+    "samples": 2277,
+    "fractional_samples": 842,
+    "dropped_within_exclusion_distance": 27,
+    "nearest_kept_distance": 0.010107924733832457,
+    "w_min": -0.11612078329675098,
+    "w_max": 0.615655638097926
+  }
 }

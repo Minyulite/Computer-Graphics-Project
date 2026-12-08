@@ -1,0 +1,140 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+#include "common/view_font.glsl"
+layout(local_size_x=16,local_size_y=16) in;
+layout(set=0,binding=0,rgba8) writeonly uniform image2D output_image;
+layout(set=0,binding=1,std430) readonly buffer Fields { float values[]; };
+layout(set=0,binding=2) uniform accelerationStructureEXT scene;
+layout(set=0,binding=3,std430) readonly buffer Vertices { vec4 vertices[]; };
+layout(set=0,binding=4,std430) readonly buffer Faces { uint indices[]; };
+layout(set=0,binding=5,std430) readonly buffer View {
+    vec4 eye,forward,right,up;
+    vec4 plane_origin,plane_u,plane_v;
+    uvec4 mesh_rect;
+    uvec4 plots[3],bars[3],cards[4];
+    uvec4 meta;
+    vec4 scales;
+    uvec4 error_text[2];
+} v;
+layout(push_constant) uniform Parameters {
+    uint width,height,panes,primary_fp64;
+    uint plot_x,plot_y,plot_width,plot_height;
+    uint bar_y,bar_height,font_scale,slider_enabled;
+    uint slider_x,slider_y,slider_width,slider_position;
+} p;
+bool inside(uvec2 pixel,uvec4 r) { return all(greaterThanEqual(pixel,r.xy)) && all(lessThan(pixel-r.xy,r.zw)); }
+vec3 field_color(float value,bool error) {
+    if (isnan(value) || isinf(value)) return vec3(1,0,1);
+    float t=clamp(value/(error ? v.scales.x : 1),0,1);
+    if (error) return mix(vec3(.04,.05,.09),vec3(1,.25,.02),t);
+    return t<=.5 ? mix(vec3(.267,.005,.329),vec3(.128,.567,.551),2*t) : mix(vec3(.128,.567,.551),vec3(.993,.906,.144),2*t-1);
+}
+const uint mesh_title[4]=uint[](77,69,83,72);
+const uint brute_title[5]=uint[](66,82,85,84,69);
+const uint robust_title[6]=uint[](82,79,66,85,83,84);
+const uint retry_title[5]=uint[](82,69,84,82,89);
+const uint base_title[4]=uint[](66,65,83,69);
+const uint error_title[8]=uint[](65,66,83,32,68,73,70,70);
+const uint loading_title[7]=uint[](76,79,65,68,73,78,71);
+uint title_length(uint id) { return id==0 || id==4 ? 4u : id==2 ? 6u : id==5 ? 8u : id==6 ? 7u : 5u; }
+uint title_code(uint id,uint character) {
+    return id==0 ? mesh_title[character] : id==1 ? brute_title[character] : id==2 ? robust_title[character] :
+        id==3 ? retry_title[character] : id==4 ? base_title[character] : id==5 ? error_title[character] : loading_title[character];
+}
+bool title_pixel(ivec2 pixel,ivec2 origin,uint id) {
+    ivec2 d=pixel-origin; uint scale=v.meta.z;
+    if (any(lessThan(d,ivec2(0))) || d.y>=int(7*scale)) return false;
+    uint character=uint(d.x)/(6*scale);
+    return character<title_length(id) && view_glyph(ivec2(uint(d.x)%(6*scale),d.y),title_code(id,character),scale);
+}
+bool number_pixel(ivec2 pixel,ivec2 origin,bool error) {
+    ivec2 d=pixel-origin; uint scale=v.meta.z;
+    if (any(lessThan(d,ivec2(0))) || d.y>=int(7*scale)) return false;
+    uint character=uint(d.x)/(6*scale),count=error ? v.meta.w : 1u;
+    if (character>=count) return false;
+    uint code=error ? v.error_text[character/4][character%4] : 49u;
+    return view_glyph(ivec2(uint(d.x)%(6*scale),d.y),code,scale);
+}
+vec2 plane_coordinates(vec3 position) {
+    vec3 delta=position-v.plane_origin.xyz;
+    float a=dot(v.plane_u.xyz,v.plane_u.xyz),b=dot(v.plane_u.xyz,v.plane_v.xyz),c=dot(v.plane_v.xyz,v.plane_v.xyz);
+    float u=dot(delta,v.plane_u.xyz),w=dot(delta,v.plane_v.xyz);
+    return vec2(c*u-b*w,a*w-b*u)/(a*c-b*b);
+}
+vec3 mesh_pixel(uvec2 pixel) {
+    vec2 uv=(vec2(pixel-v.mesh_rect.xy)+.5)/vec2(v.mesh_rect.zw);
+    vec3 ray_direction=normalize(v.forward.xyz+(2*uv.x-1)*(float(v.mesh_rect.z)/float(v.mesh_rect.w))*v.scales.y*v.right.xyz+
+        (1-2*uv.y)*v.scales.y*v.up.xyz);
+    vec3 color=vec3(.105,.125,.16),origin=v.eye.xyz;
+    vec3 plane_normal=normalize(cross(v.plane_u.xyz,v.plane_v.xyz));
+    float plane_t=-1; vec2 plane_coordinate=vec2(0);
+    float denominator=dot(ray_direction,plane_normal);
+    if (abs(denominator)>1e-6) {
+        plane_t=dot(v.plane_origin.xyz-origin,plane_normal)/denominator;
+        plane_coordinate=plane_coordinates(origin+plane_t*ray_direction);
+        if (any(greaterThan(abs(plane_coordinate),vec2(v.plane_u.w,v.plane_v.w)))) plane_t=-1;
+    }
+    rayQueryEXT ray;
+    rayQueryInitializeEXT(ray,scene,gl_RayFlagsOpaqueEXT,0xff,origin,.0001,ray_direction,100);
+    while (rayQueryProceedEXT(ray)) {
+        if (rayQueryGetIntersectionTypeEXT(ray,false)==gl_RayQueryCandidateIntersectionTriangleEXT) rayQueryConfirmIntersectionEXT(ray);
+    }
+    float mesh_t=1e20;
+    if (rayQueryGetIntersectionTypeEXT(ray,true)==gl_RayQueryCommittedIntersectionTriangleEXT) {
+        mesh_t=rayQueryGetIntersectionTEXT(ray,true);
+        uint first=3*rayQueryGetIntersectionPrimitiveIndexEXT(ray,true);
+        vec3 a=vertices[indices[first]].xyz,b=vertices[indices[first+1]].xyz,c=vertices[indices[first+2]].xyz;
+        vec3 normal=normalize(cross(b-a,c-a));
+        bool front=rayQueryGetIntersectionFrontFaceEXT(ray,true);
+        color=(front ? vec3(.25,.53,.78) : vec3(.95,.48,.18))*(.4+.6*abs(dot(normal,normalize(vec3(.4,-.5,1)))));
+        vec3 position=origin+mesh_t*ray_direction;
+        if (abs(dot(position-v.plane_origin.xyz,plane_normal))<.006 &&
+            all(lessThanEqual(abs(plane_coordinates(position)),vec2(v.plane_u.w,v.plane_v.w)))) color=mix(color,vec3(1,.88,.35),.9);
+    }
+    if (plane_t>0 && plane_t<mesh_t) {
+        vec2 relative=abs(plane_coordinate)/vec2(v.plane_u.w,v.plane_v.w);
+        float alpha=max(relative.x,relative.y)>.985 ? .7 : .26;
+        color=mix(color,vec3(.22,.84,.51),alpha);
+    }
+    return color;
+}
+void main() {
+    uvec2 pixel=gl_GlobalInvocationID.xy,size=uvec2(imageSize(output_image));
+    if (any(greaterThanEqual(pixel,size))) return;
+    vec3 color=vec3(.055,.065,.085);
+    for (uint i=0;i<4;++i) if (inside(pixel,v.cards[i])) color=vec3(.075,.09,.12);
+    if (inside(pixel,v.mesh_rect)) color=mesh_pixel(pixel);
+    for (uint pane=0;pane<3;++pane) {
+        uvec4 plot=v.plots[pane],bar=v.bars[pane];
+        if (inside(pixel,plot)) {
+            uint column=min(uint((float(pixel.x-plot.x)+.5)*p.width/plot.z),p.width-1);
+            uint row=p.height-1-min(uint((float(pixel.y-plot.y)+.5)*p.height/plot.w),p.height-1);
+            if ((p.primary_fp64&0x80000000u)!=0) {
+                color=((pixel.x/16+pixel.y/16)&1u)==0 ? vec3(.12,.14,.18) : vec3(.16,.18,.22);
+                ivec2 center=ivec2(plot.xy+plot.zw/2);
+                if (title_pixel(ivec2(pixel),center-ivec2(20*int(v.meta.z),3*int(v.meta.z)),6)) color=vec3(.85);
+            } else color=field_color(values[pane*p.width*p.height+row*p.width+column],pane==2);
+        }
+        if (bar.w>0 && inside(pixel,bar)) color=field_color((float(pixel.x-bar.x)+.5)/bar.z*(pane==2 ? v.scales.x : 1),pane==2);
+        if (size.y>=200 && size.x>=320) {
+            ivec2 start=ivec2(bar.x,bar.y+bar.w+3);
+            if (view_glyph(ivec2(pixel)-start,48,v.meta.z)) color=vec3(.92);
+            uint length=pane==2 ? v.meta.w : 1u;
+            ivec2 end=ivec2(int(bar.x+bar.z)-int((length*6-1)*v.meta.z),start.y);
+            if (number_pixel(ivec2(pixel),end,pane==2)) color=vec3(.92);
+        }
+    }
+    if (size.y>=200 && size.x>=320) for (uint i=0;i<4;++i) {
+        uint id=i==0 ? 0u : i==3 ? 5u : v.meta[i-1]+1;
+        uvec4 card=v.cards[i];
+        ivec2 origin=ivec2(int(card.x)+(int(card.z)-int((title_length(id)*6-1)*v.meta.z))/2,int(card.y)+3);
+        if (title_pixel(ivec2(pixel),origin,id)) color=vec3(.92);
+    }
+    if (p.slider_enabled!=0) {
+        int thumb=int(p.slider_x+(p.slider_width-1)*p.slider_position/65535);
+        if (pixel.x>=p.slider_x && pixel.x-p.slider_x<p.slider_width && abs(int(pixel.y)-int(p.slider_y))<=2) color=vec3(.35,.39,.45);
+        if (abs(int(pixel.x)-thumb)<=5 && abs(int(pixel.y)-int(p.slider_y))<=10) color=vec3(.95);
+    }
+    imageStore(output_image,ivec2(pixel),vec4(color,1));
+}
