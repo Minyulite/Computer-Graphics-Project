@@ -133,8 +133,11 @@ PaperResult PaperEvaluator::evaluate(std::span<const Vec3> queries,const PaperOp
     const auto direction=fp32_coordinates(options.direction);
     const double length=std::hypot(direction[0],direction[1],direction[2]);
     if (!length) throw std::runtime_error("Paper-base ray direction becomes zero in FP32.");
-    const auto batch=std::min({options.query_batch,262144/options.edge_batch,
+    // Same adaptive tiling as paper_robust/ray_retry: keep the query batch large
+    // and shrink the edge tile to bound cone work at 262,144 query/edge pairs.
+    const auto batch=std::min({options.query_batch,
         16777216/std::min(impl_->statistics.scene.triangles,options.candidate_limit),std::uint32_t(queries.size())});
+    const auto edge_batch=std::min(options.edge_batch,262144/batch);
     if (properties.limits.maxComputeWorkGroupInvocations<64 || properties.limits.maxComputeWorkGroupSize[0]<64 ||
         (batch+63)/64>properties.limits.maxComputeWorkGroupCount[0]) throw std::runtime_error("Paper-base workgroups exceed device limits.");
     std::vector<GpuPoint> points; points.reserve(queries.size());
@@ -194,7 +197,7 @@ PaperResult PaperEvaluator::evaluate(std::span<const Vec3> queries,const PaperOp
         std::uint32_t edge_base=0;
         do {
             checkpoint();
-            const auto edge_count=std::min(options.edge_batch,edges-edge_base);
+            const auto edge_count=std::min(edge_batch,edges-edge_base);
             work.record(0,[&](VkCommandBuffer cmd) {
             memory_barrier(cmd,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);

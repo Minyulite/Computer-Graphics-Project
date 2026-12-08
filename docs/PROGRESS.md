@@ -82,6 +82,11 @@ when the previous session ran out of tokens. Work continued from that commit.
   64x36 -> 480x270 -> 1920x1080 ladder, hidden viewer profiles, `summary.md` and
   a zip. This replaces the earlier ignored `results/checkpoint15-before/` logs,
   which exist only on the first machine and were cold diagnostics.
+- `paper_base` now uses the robust/retry batch rule (large query batch, edge tile
+  `262144/batch`). The handoff had raised its default query batch to 1,024 but
+  kept the `262144/edge_batch` term, capping it at 256 queries per round, so BASE
+  was slower than ROBUST/RETRY. The cone order and Kahan carry are unchanged; a new
+  GPU test requires bitwise-identical diagnostics against a small tiling.
 - Remaining: run the script on the RTX GPU, fix anything it reports, write the
   measured results and full-resolution assessment into PERFORMANCE.md, then
   request approval of checkpoint 15's title.

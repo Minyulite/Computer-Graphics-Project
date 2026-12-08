@@ -1,5 +1,6 @@
 #include "algorithms/paper_base/paper_base.hpp"
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <numbers>
 #include <random>
@@ -86,6 +87,32 @@ int main(int argc,char** argv) {
             result=random_soup.evaluate(points,computation);
             require(result.field.dispatches==9,"Random soup did not exercise a partial workgroup and tiled cone carry.");
             for (std::size_t i=0;i<points.size();++i) near(result.field.values[i],reference(soup,points[i]));
+            // Default adaptive tiling (same rule as paper_robust/ray_retry): 1,500
+            // queries and 600 boundary edges give 1,024-query batches and 256-edge
+            // tiles, 2 x 3 = 6 dispatches. The per-query cone order and Kahan carry
+            // are unchanged, so values and diagnostics must match a small tiling bit for bit.
+            {
+                Mesh many;
+                for (unsigned i=0;i<200;++i) {
+                    const auto first=static_cast<std::uint32_t>(many.vertices.size());
+                    for (unsigned j=0;j<3;++j) many.vertices.push_back({coordinate(generator),coordinate(generator),coordinate(generator)});
+                    many.triangles.push_back({first,first+1,first+2});
+                }
+                std::vector<Vec3> queries;
+                for (unsigned i=0;i<1500;++i) queries.push_back({2*coordinate(generator),2*coordinate(generator),2*coordinate(generator)});
+                winding::PaperEvaluator tiled(context,many,argv[1]);
+                require(tiled.statistics().oriented_edges==600,"Soup boundary edge count changed.");
+                winding::PaperOptions defaults; defaults.direction={.37,.53,.71};
+                const auto adaptive=tiled.evaluate(queries,defaults);
+                require(adaptive.field.dispatches==6,"Default paper-base tiling did not use 1,024-query batches with 256-edge tiles.");
+                winding::PaperOptions small=defaults; small.query_batch=65; small.edge_batch=7;
+                const auto legacy=tiled.evaluate(queries,small);
+                require(legacy.field.dispatches==24*86,"Small paper-base tiling was miscounted.");
+                require(std::memcmp(adaptive.diagnostics.data(),legacy.diagnostics.data(),queries.size()*sizeof(winding::PaperSample))==0,
+                    "Default tiling changed paper-base values or diagnostics.");
+                for (std::size_t i=0;i<queries.size();i+=50)
+                    if (!adaptive.diagnostics[i].flags) near(adaptive.field.values[i],reference(many,queries[i]),1e-4);
+            }
             // A bounded partial traversal must never look like a valid winding.
             computation.direction={1,1,1}; computation.candidate_limit=1;
             const std::vector<Vec3> origin{{0,0,0}};

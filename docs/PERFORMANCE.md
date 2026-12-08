@@ -58,7 +58,10 @@ before referenced resources can be reused. This is not GPU preemption.
 
 Brute force defaults to 2,048 queries by 128 faces per dispatch. Ray methods
 request 1,024 queries, with adaptive bounds on ray/patch work (16,777,216) and
-cone query/edge pairs (262,144). Robust patch capacity remains 64. Retry stops
+cone query/edge pairs (262,144): the query batch stays large and the edge tile
+shrinks (`edge_batch = 262144 / batch`). `paper_base` uses the same rule; the first
+checkpoint 15 handoff still capped it at `262144 / edge_batch` = 256 queries, which
+made the uncorrected method slower than both corrected ones. Robust patch capacity remains 64. Retry stops
 scheduling when GPU flags show that all active queries are resolved. Direct
 fallback is scheduled only when a GPU flag requests it, using the flagged query
 count to bound face tiles. Triangle/cone order within each query and winding
