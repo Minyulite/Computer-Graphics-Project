@@ -1,5 +1,182 @@
 # Project handoff
 
+## Latest continuation snapshot (2026-12-08, supersedes older status below)
+
+- Active user request: "Let's optimize as much as you can. Then please complete
+  everything in one go." Latest messages ask for status, then "Source code is
+  finished already right?" These are status questions, not cancellation. Answered
+  in commentary: core Vulkan/optimization code implemented; all 52 tests pass
+  Debug + Release; final results/report/videos/page/package/commit remain. Continue
+  the task; do not restart core coding or end it as if the whole project is done.
+- HEAD remains 831e0f2, branch feat/coding. All current changes are ours and
+  uncommitted. No commit title approval requested for this final batch yet. User's
+  earlier preference requires exact title approval before commit. No push/publish
+  authorized separately. Do not invent peer evaluations or claim an oral defense.
+- FINAL C++/GLSL is frozen and tested: cooperative compacted surface fallback;
+  per-phase specialized pipelines; 4096 requested ray queries; up to65536 query
+  readback blocks; separate bounded patch tiles; CSR edge ownership preserving
+  multiplicity/degenerate repeated vertex handling; only scratch guards copied;
+  squared double reach and one sqrt. Runtime paths unchanged build/msvc/bin/{Debug,
+  Release}. Source hashes recorded by experiment runner; no further core edits
+  unless a real failure requires them. Duplicate fallback geometry is working
+  overhead, not excluded input mesh. CPU does scheduling/aggregation, angles stay GPU.
+- FINAL validation: Release52/52 (84.17s), Debug52/52 (136.34s). Full LastTest logs
+  saved results/final-validation/{release,debug}-ctest.log. New direct fallback
+  oracle/order/partial-tiles/surface-NaN test and corrected partial/readback grouping
+  tests included. SPIR-V validates for Vulkan1.3. Report synthetic image tests
+  pass (eligible invalid magenta, exclusion grey, fully excluded plots render).
+- Exact CSV before/after proof: results/optimized-checks/before-after.json, six
+  2304-query closed/high-boundary robust/retry/brute exports: every numeric column
+  unchanged vs results/checkpoint15-before. Main optimization measured evidence
+  results/final-performance/{typical,aligned}-1080p.json (readback16K, BEFORE the
+  final64K/guard-only tweak): typical robust/retry6.7443/4.8110ms GPU,
+  wall305.2/176.5ms; aligned67.7865/6.2726ms GPU, wall291.8/163.5ms. Fingerprints
+  match baseline. Before values results/audit-20261208:223.29/212.43ms typical,
+  2298.66/1975.06ms aligned. Do not claim 60 new paired slices/sec from GPU times.
+- ACTIVE experiment session **75277** (write_stdin poll). Results folder
+  **results/checkpoint16/20261208-173939**. Last count21 completed accuracy runs,
+  all passed, no benchmarks yet; moving through 02 aligned cases. Final compiled
+  source is what this run measures. Original session21911 interrupted, own child
+ 9300 safely stopped; run resumed with binary SHA verification and existing
+  records skipped. Sources: tools/checkpoint16/run_experiments.ps1 now has
+  -ResumeFrom; per-scale slice accuracy defaults16x9 (explicitly recorded), full
+  saved samples unchanged; primary accuracy64x36 and base accuracy ladder through
+ 256x144 unchanged. Timed scaling always64x36; timed resolution ladder goes to
+ 1920x1080 with1min step/3min fullres budget, always>=1 warmup, skipped steps
+  labelled estimates. Expensive million-face FP64 runs take minutes; do not launch
+  competing GPU work or rebuild while this session runs.
+- Resume command (after checking no own orphan app is left): set PYTHONPATH to
+  absolute build/report-deps; MPLCONFIGDIR to absolute build/matplotlib-cache;
+  powershell -ExecutionPolicy Bypass -File tools/checkpoint16/run_experiments.ps1
+  -SkipBuild -ResumeFrom results/checkpoint16/20261208-173939
+  -StepBudgetMinutes 1 -FullResolutionBudgetMinutes 3.
+  ExecutionPolicy forbids direct &script; use this process-only bypass. No global
+  policy changed. Runner hashes source/binary and records GPU startup telemetry.
+- All scaling meshes generated:100K/1M tube,131K/2M octahedron; CPU expectations
+  verified. Added --skip-previews to generate.py/extras to avoid huge redundant
+  CPU fields. No tracked testcase or preview content changed; large OBJs ignored.
+- Fixed make_report.py: device-local overhead excluding mesh in decimalMB;
+  throughput and BF speedup; explicit warmup and raw-invalid columns; eligible
+  invalid magenta distinct from excluded grey; fully invalid/empty scale handling;
+  boundary sweep symlog retains actual zero instead of plotting zero as one.
+  Report runner can resume; selected scaling accuracy grid is16x9, must be stated
+  clearly in final report (primary and timing grids unchanged).
+- Dependencies ONLY under build/report-deps, global Python untouched: numpy2.4.6,
+  matplotlib3.11.2, Pillow13.0.0, reportlab5.1.3, PyMuPDF2.2 (includes extra ML deps).
+  tools/requirements-report.txt pins first four. Set PYTHONPATH before plotting.
+  PyMuPDF import `pymupdf`, open/render PDF normally. ffmpeg is installed on PATH.
+- Portable **Tectonic0.17.0** at build/tools/tectonic/tectonic.exe, official release
+  downloaded with published SHA digest check; provenance build/tools/tectonic-provenance.json.
+  Set TECTONIC_CACHE_DIR=absolute build/tectonic-cache. Network escalation for
+  compiler/dependency downloads approved. Actual ACM acmart probe compiled:
+  build/tex-probe.pdf,1page, text extracted successfully with PyMuPDF. Compilation
+  cache is populated; future builds can use --only-cached. System pdflatex,
+  pandoc, renderdoccmd absent. No RenderDoc capture produced; cannot fake one.
+- Primary paper downloaded to build/research/winding-paper.pdf (SHA256
+  4d6c3c9e9b4586a2d16e76f4bd269a35eb759b14d9d84d9a7083cf636f14a5eb), extracted
+  build/research/winding-paper.txt. Verified8pages, ACM TOG45(4),Article41,July2026,
+  Xie/Hafner/Wojtan, DOI10.1145/3811339. Primary PDF read via terminal (web tool
+  failed): https://research-explorer.ista.ac.at/download/22241/22249 . Checked
+  robustness section: local auxiliary closed patch, near-intersection direct eval,
+  random direction heuristic no guarantees. Van Oosterom-Strackee citation
+  verified PubMed6832789:1983,BME30(2),125-126,DOI10.1109/TBME.1983.325207.
+- **Written but incomplete:** docs/report/report.tex (~2500words ACM sigconf,
+  nonacm, report narrative). It requires data.tex, tables.tex and assets under
+  docs/assets, none generated yet. No final report PDF/page/video/package exists.
+  Main report placeholders: TypicalRobust,TypicalRetry,AlignedRobust,AlignedRetry,
+  TypicalRobustWall,TypicalRetryWall,NativeMemory,AccuracyPassed,AccuracyRows,
+  AccuracyFailed,RunIdentifier. Need generated macros/table data from FINAL run.
+  Assets referenced: pipeline.png,three-comparisons.png,resolution_scaling.png,
+  sweep_01-typical.png,sweep_03-high-boundary.png. Report still needs explicit
+  scaling accuracy16x9 note and verified final measurements; don't ship old draft
+  docs/REPORT.md as finished. Compile working dir docs/report, --outdir .. to
+  produce docs/report.pdf; inspect page images and keep4-6pages, fix layout.
+- **Planned, not written yet:** tools/finalize_submission.py to collect run JSON/
+  tables and generate/freeze selected evidence under docs/results, generate
+  data.tex/tables.tex, original pipeline/before-after/triptych plots, replace
+  docs/REPORT.md with real results, create docs/index.html static project page,
+  presentation slides PDF and notes/Q&A, generate actual GPU captures/media,
+  package release under ignored dist. tools/build.ps1 (one-command configure/build/
+  optionalTest) and .gitignore /dist added; script syntax parses, not run yet.
+- Media plan: after GPU benchmark run completes, generate slice sweep images
+  using --viewer --hidden --frames2 --capture on derived manifests under build/
+  (asset paths MUST be relative, loader rejects absolute). Use os.path.relpath to
+  original mesh and expected CSV; no source dataset mutations. Compose actual
+  captures into60-90s and30s videos with ffmpeg, captions, optionally Windows
+  System.Speech narration. Explicitly label offline sampled sweep, not60fps
+  timing. Use reportlab for10-slide presentation PDF and speaker notes. These are
+  course deliverables; live Q&A/peer assessment and any needed final human review
+  remain human actions. Source license has not been chosen by authors; retain
+  existing license/ethics records, don't choose a source license automatically.
+- When all artifacts/checks are concrete, update README/ROADMAP/PERFORMANCE/
+  PROGRESS/AI_USE + asset attribution. Ask exact final commit title once (prior
+  user requirement), optionally local v1.0 tag only after approved committed code.
+  No Git commits/pushes/tags/publication have happened in this optimization task.
+
+## Active completion request (Codex, 2026-12-08)
+
+The user requested optimizing as much as possible and completing all remaining
+work in one sustained run. Commit titles still need approval before commits;
+do not push/publish or invent peer assessments. The audit of HEAD 831e0f2 passed
+all 51 Release tests and new aligned/fractional references. Native 1080p before
+changes: typical robust/retry 223.29/212.43 ms GPU; aligned 2298.66/1975.06 ms.
+Evidence is ignored results/audit-20261208; no source changes during audit.
+
+Current uncommitted optimization: cooperative stable direct_fallback shader
+evaluates faces in parallel but folds angles in original Kahan order. Corrected
+methods compact observed GPU fallback flags once per job and use a persistent
+BruteForceEvaluator cooperative variant. Duplicate fallback geometry counts as
+working overhead. Core four GPU regression tests pass. Phase-1 full-resolution
+measurements: typical robust/retry 35.47/26.56 ms, aligned 325.97/24.92 ms; same
+fingerprints as before, fallback cost about 1 ms. Saved under optimized-phase1.
+
+Latest optimization: up to 65,536-query readback blocks, independent of 4,096-
+query ray tiles (67,108,864 candidate-work budget) and bounded patch tiles
+(16,777,216 operations). Shader slot base/end prevent padded invocations from
+overlapping adjacent tiles, including nonmultiples of 64 (873). Robust reserved0/1;
+retry push grows to 56 B. Independent tiles share phase barriers/timestamps.
+Per-phase specialization pipelines prune unused paths. Robust patch edge weights
+scan vertex CSR, deduplicating repeated vertex incidences, while preserving face
+ownership and accumulation order. Query reach uses a double squared maximum
+and one sqrt instead of millions of hypot calls. Read back scratch guards only.
+
+New cooperative fallback and partial-tile/readback-group tests pass. All 52
+Release tests pass on the FINAL source (84.17s), logs copied into ignored
+results/final-validation/release-ctest.log. Debug final suite is running session
+87469 (build 9297 completed). A previous 52 Debug suite also passed before the
+final scratch-readback optimization. Six before/after 2304-query CSV comparisons
+match ALL numerical columns exactly: results/optimized-checks/before-after.json.
+Fullres intermediate measurements (readback16K, before final64K/guard-only change):
+typical robust/retry 6.7443/4.8110 ms GPU, wall305/176ms; aligned67.7865/6.2726ms,
+wall292/163ms. Value fingerprints match before optimization, including surface
+NaNs (raw benchmark, no distance exclusion). Evidence results/final-performance.
+Need actual FINAL measurements and experiments; do not claim 60 new slices/s
+from GPU-only times. CPU/readback still costs much more.
+
+Plot/PDF dependencies installed **only** to build/report-deps via pip with
+approved network escalation. Set PYTHONPATH to that absolute folder when using
+matplotlib/reportlab/Pillow (system Python has no matplotlib). ffmpeg is on PATH;
+Portable Tectonic 0.17 downloaded into build/tools/tectonic from official GitHub;
+digest/provenance recorded, cache build/tectonic-cache. ACM acmart probe compiled
+successfully to build/tex-probe.pdf. Set TECTONIC_CACHE_DIR to workspace path.
+PyMuPDF install still running session69800 (future2.2 includes extra dependencies).
+ffmpeg is on PATH; renderdoccmd unavailable. No source-level license
+choice yet; don't invent permission/legal choices. All final numeric claims must
+come from actual runs. Need fix report memory field and cold/warm labeling,
+run experiment scripts (possibly budget scale/fullres high-boundary work), make
+figures + ACM report/PDF + local project page + demo video/release package as far
+as tooling permits. Human Q&A/peer evaluations cannot be completed by the agent.
+Scaling meshes all generated and CPU sample checks passed. Added --skip-previews
+to scaling generator to avoid billions of redundant CPU preview queries; default
+behavior unchanged. No testcase tracked inputs changed. Report generator now
+uses device-local overhead excluding input mesh, explicit warmups, throughput
+and BF speedup; skipped budgets keep at least one warmup; invalid heatmap values
+magenta and excluded surface pixels grey. Need exercise generated figures.
+Added tools/build.ps1 one-command build and report requirements. Full experiment
+runner should run only after final Debug tests finish, with PYTHONPATH and
+MPLCONFIGDIR set inside build, -SkipBuild -StepBudgetMinutes 1
+-FullResolutionBudgetMinutes 3 (or reasonable budgets). It records source hashes.
+
 Updated 2026-12-08 during checkpoint 15. Inspect Git status/history before resuming.
 
 The first checkpoint 15 handoff was pushed as `6149e9d` ("Unfinished checkpoint")

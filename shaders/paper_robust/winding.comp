@@ -4,6 +4,7 @@
 #include "common/solid_angle_fp32.glsl"
 #include "common/ray_proximity.glsl"
 layout(local_size_x=64) in;
+layout(constant_id=0) const uint phase=0;
 layout(set=0,binding=0) uniform accelerationStructureEXT scene;
 layout(set=0,binding=1,std430) readonly buffer Vertices { vec4 vertices[]; };
 layout(set=0,binding=2,std430) readonly buffer Faces { uint indices[]; };
@@ -132,14 +133,23 @@ void prepare_patch(uint slot,vec3 q,vec3 apex,float apex_length,inout Sample s) 
             uint from=f[k],to=f[(k+1)%3];
             if (from==to) continue;
             int weight=0; bool owner=true;
-            for (uint j=0;j<s.correction.x;++j) {
-                uvec3 other=face(selected[start+j]);
+            // Every use of this indexed edge is incident on `from`. Scan its
+            // existing vertex CSR instead of all patch faces, retaining the
+            // same sorted-face owner and signed multiplicity. Repeated vertex
+            // IDs can repeat a face in CSR; count that face only once here.
+            uint previous=0xffffffffu;
+            for (uint j=topology[from];j<topology[from+1];++j) {
+                uint other_id=topology[j];
+                if (other_id==previous) continue;
+                previous=other_id;
+                if (!contains(slot,s.correction.x,other_id)) continue;
+                uvec3 other=face(other_id);
                 for (uint l=0;l<3;++l) {
                     uint a=other[l],b=other[(l+1)%3];
                     bool same=a==from && b==to,opposite=a==to && b==from;
                     if (!same && !opposite) continue;
                     weight+=same ? 1:-1;
-                    if (j<i || (j==i && l<k)) owner=false;
+                    if (other_id<primitive || (other_id==primitive && l<k)) owner=false;
                 }
             }
             if (!owner || weight==0) continue;
@@ -169,11 +179,11 @@ void finish_patch(inout Sample s) {
 }
 
 void main() {
-    uint slot=gl_GlobalInvocationID.x;
-    if (slot>=p.count) return;
+    uint slot=gl_GlobalInvocationID.x+p.reserved0;
+    if (slot>=p.count || slot>=p.reserved1) return;
     vec3 q=queries[p.base+slot].xyz;
     Sample s;
-    if (p.phase==0) {
+    if (phase==0) {
         s=Sample(vec4(0),vec4(invalid_angle(),uintBitsToFloat(0x7f800000u),0,0),
                  uvec4(0),uvec4(0),vec4(0,0,invalid_angle(),uintBitsToFloat(0x7f800000u)));
         trace_initial(slot,q,s);
@@ -181,7 +191,7 @@ void main() {
         s=results[slot];
         bool valid=true;
         vec3 apex=scaled_direction(-p.direction.xyz,valid); float apex_length=length(apex);
-        if (p.phase==1 && !fallback_needed(s)) {
+        if (phase==1 && !fallback_needed(s)) {
             for (uint i=0;i<p.tile_count;++i) {
                 uvec4 edge=edges[p.tile_base+i];
                 float cap=float(edge.z)*closing_angle(edge.x,edge.y,q,apex,apex_length);
@@ -189,8 +199,8 @@ void main() {
                 if (length(vertices[edge.x].xyz-q)<=p.proximity || length(vertices[edge.y].xyz-q)<=p.proximity) s.raw.w|=16u;
                 accumulate(s.diagnostic.x,s.diagnostic.y,cap);
             }
-        } else if (p.phase==2) prepare_patch(slot,q,apex,apex_length,s);
-        else if (p.phase==3 && s.correction.x!=0 && !fallback_needed(s)) {
+        } else if (phase==2) prepare_patch(slot,q,apex,apex_length,s);
+        else if (phase==3 && s.correction.x!=0 && !fallback_needed(s)) {
             for (uint i=0;i<p.tile_count;++i) {
                 uvec4 edge=edges[p.tile_base+i]; int weight=int(edge.z);
                 uint offset=edge.w,count=topology[offset];
@@ -198,8 +208,8 @@ void main() {
                     weight-=topology[offset+2+2*j]!=0 ? 1:-1;
                 if (weight!=0) accumulate(s.sums.x,s.sums.y,float(weight)*closing_angle(edge.x,edge.y,q,apex,apex_length));
             }
-        } else if (p.phase==4) finish_patch(s);
-        else if (p.phase==5 && (s.raw.w&64u)!=0) {
+        } else if (phase==4) finish_patch(s);
+        else if (phase==5 && (s.raw.w&64u)!=0) {
             for (uint i=0;i<p.tile_count;++i) accumulate(s.sums.x,s.sums.y,surface_angle(face(p.tile_base+i),q));
             if (p.tile_base+p.tile_count==p.total_faces) {
                 s.correction.w=p.total_faces;

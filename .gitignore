@@ -1,6 +1,7 @@
 # Local build and editor output.
 /build/
 /out/
+/dist/
 /.vs/
 *.user
 /CMakeUserPresets.json

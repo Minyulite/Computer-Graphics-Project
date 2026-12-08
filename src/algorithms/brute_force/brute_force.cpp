@@ -34,6 +34,7 @@ Vec3 fp32_coordinates(const Vec3& value) {
 struct BruteForceEvaluator::Impl {
     const VulkanContext& context;
     Precision precision;
+    bool cooperative=false;
     BruteForceStatistics statistics;
     std::unique_ptr<Buffer> vertices,faces;
     VkShaderModule shader{};
@@ -42,7 +43,9 @@ struct BruteForceEvaluator::Impl {
     VkPipelineLayout layout{};
     VkPipeline pipeline{};
     std::unique_ptr<QueryWorkspace> workspace;
-    Impl(const VulkanContext& c,Precision p):context(c),precision(p) {}
+    Impl(const VulkanContext& c,Precision p,bool group):context(c),precision(p),cooperative(group) {
+        if (group && p!=Precision::fp32) throw std::runtime_error("Cooperative surface fallback requires FP32.");
+    }
     ~Impl() {
         workspace.reset(); const auto device=context.device();
         if (pipeline) vkDestroyPipeline(device,pipeline,nullptr);
@@ -69,8 +72,9 @@ struct BruteForceEvaluator::Impl {
             packed_faces.push_back({f[0],f[1],f[2],0});
         }
         constexpr auto usage=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-        vertices=std::make_unique<Buffer>(context,vertex_bytes,usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,0,MemoryKind::input_mesh);
-        faces=std::make_unique<Buffer>(context,face_bytes,usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,0,MemoryKind::input_mesh);
+        const auto kind=cooperative ? MemoryKind::working : MemoryKind::input_mesh;
+        vertices=std::make_unique<Buffer>(context,vertex_bytes,usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,0,kind);
+        faces=std::make_unique<Buffer>(context,face_bytes,usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,0,kind);
         Buffer upload(context,vertex_bytes+face_bytes,VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         upload.write_bytes(std::as_bytes(std::span(packed_vertices))); upload.write_bytes(std::as_bytes(std::span(packed_faces)),vertex_bytes);
         const auto words=read_spirv(path);
@@ -102,8 +106,8 @@ struct BruteForceEvaluator::Impl {
         statistics.geometry_bytes=vertex_bytes+face_bytes; statistics.setup_ms=elapsed(start);
     }
 };
-BruteForceEvaluator::BruteForceEvaluator(const VulkanContext& c,const Mesh& mesh,const std::filesystem::path& shader,Precision p)
-    :impl_(std::make_unique<Impl>(c,p)) { impl_->initialize(mesh,shader); }
+BruteForceEvaluator::BruteForceEvaluator(const VulkanContext& c,const Mesh& mesh,const std::filesystem::path& shader,Precision p,bool cooperative)
+    :impl_(std::make_unique<Impl>(c,p,cooperative)) { impl_->initialize(mesh,shader); }
 BruteForceEvaluator::~BruteForceEvaluator()=default;
 const BruteForceStatistics& BruteForceEvaluator::statistics() const { return impl_->statistics; }
 BruteForceResult BruteForceEvaluator::evaluate(std::span<const Vec3> queries,const BruteForceOptions& options) {
@@ -115,10 +119,10 @@ BruteForceResult BruteForceEvaluator::evaluate(std::span<const Vec3> queries,con
         throw std::runtime_error("Invalid brute-force inputs, precision or batch limits.");
     const auto& context=impl_->context; const auto device=context.device();
     VkPhysicalDeviceProperties properties{}; vkGetPhysicalDeviceProperties(context.physical_device(),&properties);
-    const auto pair_bytes=impl_->precision==Precision::fp64 ? 16U : 8U;
+    const auto pair_bytes=impl_->precision==Precision::fp64 || impl_->cooperative ? 16U : 8U;
     const VkDeviceSize input_bytes=queries.size()*sizeof(Float4),capacity=((queries.size()+63)/64)*64+16,output_bytes=capacity*pair_bytes;
     if (std::max(input_bytes,output_bytes)>properties.limits.maxStorageBufferRange || properties.limits.maxComputeWorkGroupInvocations<64 ||
-        properties.limits.maxComputeWorkGroupSize[0]<64 || (std::uint64_t{options.query_batch}+63)/64>properties.limits.maxComputeWorkGroupCount[0])
+        properties.limits.maxComputeWorkGroupSize[0]<64 || (impl_->cooperative ? options.query_batch : (std::uint64_t{options.query_batch}+63)/64)>properties.limits.maxComputeWorkGroupCount[0])
         throw std::runtime_error("Brute-force buffers or batches exceed device limits.");
     std::vector<Float4> points; points.reserve(queries.size());
     for (const auto& q:queries) { points.push_back(pack(q)); if (points.size()%1024==0) checkpoint(); }
@@ -151,7 +155,7 @@ BruteForceResult BruteForceEvaluator::evaluate(std::span<const Vec3> queries,con
                 vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->pipeline);
                 vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->layout,0,1,&set,0,nullptr);
                 const Parameters p{std::uint32_t(q),count,f,n,impl_->statistics.triangles};
-                vkCmdPushConstants(cmd,impl_->layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(p),&p); vkCmdDispatch(cmd,(count+63)/64,1,1);
+                vkCmdPushConstants(cmd,impl_->layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(p),&p); vkCmdDispatch(cmd,impl_->cooperative ? count : (count+63)/64,1,1);
             }); f+=n;
         } q+=count;
     }
@@ -163,9 +167,13 @@ BruteForceResult BruteForceEvaluator::evaluate(std::span<const Vec3> queries,con
     },false); work.flush();
     const auto* bytes=static_cast<const std::byte*>(ws.download.map_for_read());
     BruteForceResult result; result.values.resize(queries.size());
+    if (impl_->cooperative) result.direct_states.resize(queries.size());
     for (std::size_t i=0;i<queries.size();++i) {
         if (impl_->precision==Precision::fp64) std::memcpy(&result.values[i],bytes+i*pair_bytes,sizeof(double));
-        else { float value; std::memcpy(&value,bytes+i*pair_bytes,sizeof(float)); result.values[i]=value; }
+        else {
+            float value; std::memcpy(&value,bytes+i*pair_bytes+(impl_->cooperative ? 8 : 0),sizeof(float)); result.values[i]=value;
+            if (impl_->cooperative) std::memcpy(result.direct_states[i].data(),bytes+i*pair_bytes,8);
+        }
     }
     for (VkDeviceSize i=queries.size()*pair_bytes;i<output_bytes;i+=4) {
         std::uint32_t word; std::memcpy(&word,bytes+i,4);

@@ -111,7 +111,8 @@ void export_result(const VulkanContext& context,const TestCase& testcase,const M
 #endif
     summary["batch_limits"]={{"brute_force_queries",BruteForceOptions{}.query_batch},{"brute_force_faces",BruteForceOptions{}.face_batch},
         {"distance_queries",64},{"distance_faces",1024},{"ray_queries_requested",PaperOptions{}.query_batch},{"ray_edges",PaperOptions{}.edge_batch},
-        {"ray_candidate_cap",65536},{"robust_patch_capacity",64},{"cone_pairs_per_dispatch",262144},{"ray_patch_work_budget",16777216},
+        {"ray_candidate_cap",65536},{"robust_patch_capacity",64},{"cone_pairs_per_dispatch",262144},{"ray_candidate_work_budget",67108864},
+        {"patch_work_budget",16777216},{"readback_queries",PaperOptions{}.readback_batch},
         {"dispatches_per_submit",PaperOptions{}.dispatches_per_submit}};
     summary["methods"]=Json::array();
     for (const auto& m:result.methods) summary["methods"].push_back({{"method",m.method},{"raw",metric_json(m.raw)},

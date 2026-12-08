@@ -36,6 +36,17 @@ template<class Evaluator,class Options> void exercise(const VulkanContext& conte
         same(field(serial),field(evaluator.evaluate(queries,options)));
         require(context.memory().snapshot().allocations==before.allocations,"Cancellation lost the cached workspace.");
     }
+    if constexpr(requires { grouped.fallback_ms; }) {
+        std::vector<Vec3> tails;
+        for (unsigned i=0;i<4097;++i) tails.push_back(queries[i%queries.size()]);
+        options.query_batch=873; options.readback_batch=2049;
+        const auto large=evaluator.evaluate(tails,options);
+        options.readback_batch=127;
+        const auto small=evaluator.evaluate(tails,options);
+        require(large.field.values.size()==tails.size() && large.diagnostics.size()==small.diagnostics.size() &&
+            std::memcmp(large.diagnostics.data(),small.diagnostics.data(),tails.size()*sizeof(large.diagnostics[0]))==0,
+            "Partial dispatches overlapped or readback grouping changed corrected diagnostics.");
+    }
 }
 template<class Call> bool throws(Call call) { try { call(); } catch (const std::runtime_error&) { return true; } return false; }
 // DispatchBatch in isolation: limits, phase validation, the worst-case

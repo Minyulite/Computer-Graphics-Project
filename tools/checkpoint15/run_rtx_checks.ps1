@@ -174,7 +174,7 @@ if (-not $SkipBenchmarks) {
                 if (-not $last) { Add-Ladder ([ordered]@{ case=$case; pair=$name; resolution=$res; status='skipped: previous step missing'; estimate_minutes=$null }); continue }
                 $budget = $(if ($step[0] -eq 1920) { $FullResolutionBudgetMinutes } else { $StepBudgetMinutes })
                 $chosen = $null; $estimate = $null
-                foreach ($plan in @(@(1,5), @(1,3), @(0,1))) {
+                foreach ($plan in @(@(1,5), @(1,3), @(1,1))) {
                     $estimate = [double](& $python "$PSScriptRoot\summarize.py" estimate $last $step[0] $step[1] $plan[0] $plan[1])
                     if ($estimate -le $budget) { $chosen = $plan; break }
                 }

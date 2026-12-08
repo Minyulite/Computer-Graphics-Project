@@ -136,7 +136,7 @@ PaperResult PaperEvaluator::evaluate(std::span<const Vec3> queries,const PaperOp
     // Same adaptive tiling as paper_robust/ray_retry: keep the query batch large
     // and shrink the edge tile to bound cone work at 262,144 query/edge pairs.
     const auto batch=std::min({options.query_batch,
-        16777216/std::min(impl_->statistics.scene.triangles,options.candidate_limit),std::uint32_t(queries.size())});
+        67108864/std::min(impl_->statistics.scene.triangles,options.candidate_limit),std::uint32_t(queries.size())});
     const auto edge_batch=std::min(options.edge_batch,262144/batch);
     if (properties.limits.maxComputeWorkGroupInvocations<64 || properties.limits.maxComputeWorkGroupSize[0]<64 ||
         (batch+63)/64>properties.limits.maxComputeWorkGroupCount[0]) throw std::runtime_error("Paper-base workgroups exceed device limits.");
@@ -145,9 +145,11 @@ PaperResult PaperEvaluator::evaluate(std::span<const Vec3> queries,const PaperOp
     for (const auto& query : queries) {
         const auto q=fp32_coordinates(query);
         points.push_back({static_cast<float>(q[0]),static_cast<float>(q[1]),static_cast<float>(q[2]),0});
-        maximum_distance=std::max(maximum_distance,std::hypot(q[0]-impl_->center[0],q[1]-impl_->center[1],q[2]-impl_->center[2]));
+        const auto dx=q[0]-impl_->center[0],dy=q[1]-impl_->center[1],dz=q[2]-impl_->center[2];
+        maximum_distance=std::max(maximum_distance,dx*dx+dy*dy+dz*dz);
         if (points.size()%256==0) checkpoint();
     }
+    maximum_distance=std::sqrt(maximum_distance);
     const double reach=(maximum_distance+impl_->radius+std::max(1.0,impl_->radius*.01))/length;
     if (!std::isfinite(reach) || reach>std::numeric_limits<float>::max() || reach<std::numeric_limits<float>::min())
         throw std::runtime_error("Paper-base ray range is not representable in FP32.");

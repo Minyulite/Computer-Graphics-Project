@@ -15,6 +15,7 @@ target_include_directories(winding_inputs SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/
 
 add_library(winding_algorithms STATIC algorithms/brute_force/brute_force.cpp algorithms/ray_query/ray_scene.cpp algorithms/paper_base/paper_base.cpp algorithms/paper_robust/paper_robust.cpp algorithms/ray_retry/ray_retry.cpp algorithms/surface_distance/surface_distance.cpp)
 target_link_libraries(winding_algorithms PUBLIC winding_vulkan winding_inputs)
+add_dependencies(winding_algorithms winding_direct_fallback_shader)
 
 add_library(winding_evaluation STATIC evaluation/metrics.cpp evaluation/evaluate.cpp evaluation/benchmark.cpp)
 target_link_libraries(winding_evaluation PUBLIC winding_algorithms)
@@ -58,10 +59,13 @@ add_custom_target(winding_runtime_shaders
         "${WINDING_RAY_RETRY_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/ray_retry.comp.spv"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${WINDING_SURFACE_DISTANCE_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/surface_distance.comp.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${WINDING_DIRECT_FALLBACK_SPV}" "$<TARGET_FILE_DIR:winding_lab>/shaders/direct_fallback.comp.spv"
     VERBATIM
 )
 add_dependencies(winding_runtime_shaders winding_shaders winding_gradient_shader winding_brute_force_fp32_shader winding_brute_force_fp64_shader winding_heatmap_shader winding_comparison_shader winding_ray_query_shader winding_paper_base_shader winding_paper_robust_shader winding_ray_retry_shader winding_surface_distance_shader)
 add_dependencies(winding_lab winding_runtime_shaders)
+add_dependencies(winding_runtime_shaders winding_direct_fallback_shader)
 
 foreach(target winding_vulkan winding_inputs winding_algorithms winding_visualization winding_evaluation winding_lab)
     if(MSVC)

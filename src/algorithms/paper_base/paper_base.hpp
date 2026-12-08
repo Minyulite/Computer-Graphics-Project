@@ -14,7 +14,8 @@ static_assert(sizeof(PaperSample)==32);
 // 8 near-edge ray warning (raw value retained), 16 t=0 surface warning.
 struct PaperOptions {
     Vec3 direction{1,0,0};
-    std::uint32_t query_batch=1024, edge_batch=1024, candidate_limit=65536;
+    std::uint32_t query_batch=4096, edge_batch=1024, candidate_limit=65536;
+    std::uint32_t readback_batch=65536;
     std::uint32_t dispatches_per_submit=64;
     float barycentric_epsilon=1e-5f;
     std::function<bool()> keep_going;

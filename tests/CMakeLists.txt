@@ -39,6 +39,10 @@ add_test(NAME benchmark_cli COMMAND "${CMAKE_COMMAND}" "-DWINDING_LAB=$<TARGET_F
 # Explicitly opt in: these exercise the real shader, driver, synchronization,
 # readback, and bounds guards and require the project's Vulkan device features.
 if(WINDING_ENABLE_GPU_TESTS)
+    add_executable(cooperative_fallback_gpu_tests cooperative_fallback_gpu_tests.cpp)
+    target_link_libraries(cooperative_fallback_gpu_tests PRIVATE winding_algorithms)
+    add_test(NAME cooperative_fallback_gpu COMMAND cooperative_fallback_gpu_tests "${PROJECT_BINARY_DIR}/shaders")
+    set_tests_properties(cooperative_fallback_gpu PROPERTIES LABELS gpu TIMEOUT 120)
     add_executable(benchmark_gpu_tests benchmark_gpu_tests.cpp)
     target_link_libraries(benchmark_gpu_tests PRIVATE winding_evaluation)
     target_include_directories(benchmark_gpu_tests SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party")

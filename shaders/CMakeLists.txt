@@ -100,6 +100,14 @@ add_custom_command(
 add_custom_target(winding_surface_distance_shader DEPENDS "${surface_distance_spv}")
 set(WINDING_SURFACE_DISTANCE_SPV "${surface_distance_spv}" PARENT_SCOPE)
 
+set(direct_fallback_spv "${CMAKE_CURRENT_BINARY_DIR}/direct_fallback.comp.spv")
+add_custom_command(OUTPUT "${direct_fallback_spv}"
+    COMMAND Vulkan::glslc --target-env=vulkan1.3 -Werror "-I${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/brute_force/direct_fallback.comp" -o "${direct_fallback_spv}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/brute_force/direct_fallback.comp" "${CMAKE_CURRENT_SOURCE_DIR}/common/solid_angle_fp32.glsl" VERBATIM)
+add_custom_target(winding_direct_fallback_shader DEPENDS "${direct_fallback_spv}")
+set(WINDING_DIRECT_FALLBACK_SPV "${direct_fallback_spv}" PARENT_SCOPE)
+
 foreach(precision fp32 fp64)
     set(brute_force_spv "${CMAKE_CURRENT_BINARY_DIR}/brute_force_${precision}.comp.spv")
     set(defines)

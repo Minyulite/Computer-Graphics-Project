@@ -25,6 +25,9 @@ public:
 };
 struct BruteForceResult {
     std::vector<double> values;
+    // Populated only by the cooperative stable surface kernel, for preserving
+    // the corrected methods' raw sum and Kahan compensation diagnostics.
+    std::vector<std::array<float,2>> direct_states;
     std::uint64_t dispatches = 0;
     std::uint64_t submissions=0;
     bool workspace_reused=false;
@@ -37,7 +40,7 @@ struct BruteForceStatistics {
 };
 class BruteForceEvaluator {
 public:
-    BruteForceEvaluator(const VulkanContext& context,const Mesh& mesh,const std::filesystem::path& shader,Precision precision=Precision::fp32);
+    BruteForceEvaluator(const VulkanContext& context,const Mesh& mesh,const std::filesystem::path& shader,Precision precision=Precision::fp32,bool cooperative_stable=false);
     ~BruteForceEvaluator();
     BruteForceEvaluator(const BruteForceEvaluator&)=delete;
     BruteForceEvaluator& operator=(const BruteForceEvaluator&)=delete;

@@ -88,8 +88,8 @@ int main(int argc,char** argv) {
             require(result.field.dispatches==9,"Random soup did not exercise a partial workgroup and tiled cone carry.");
             for (std::size_t i=0;i<points.size();++i) near(result.field.values[i],reference(soup,points[i]));
             // Default adaptive tiling (same rule as paper_robust/ray_retry): 1,500
-            // queries and 600 boundary edges give 1,024-query batches and 256-edge
-            // tiles, 2 x 3 = 6 dispatches. The per-query cone order and Kahan carry
+            // queries and 600 boundary edges give one 1,500-query batch and 174-edge
+            // tiles, four dispatches. The per-query cone order and Kahan carry
             // are unchanged, so values and diagnostics must match a small tiling bit for bit.
             {
                 Mesh many;
@@ -104,7 +104,7 @@ int main(int argc,char** argv) {
                 require(tiled.statistics().oriented_edges==600,"Soup boundary edge count changed.");
                 winding::PaperOptions defaults; defaults.direction={.37,.53,.71};
                 const auto adaptive=tiled.evaluate(queries,defaults);
-                require(adaptive.field.dispatches==6,"Default paper-base tiling did not use 1,024-query batches with 256-edge tiles.");
+                require(adaptive.field.dispatches==4,"Default paper-base tiling did not use the expected bounded edge tiles.");
                 winding::PaperOptions small=defaults; small.query_batch=65; small.edge_batch=7;
                 const auto legacy=tiled.evaluate(queries,small);
                 require(legacy.field.dispatches==24*86,"Small paper-base tiling was miscounted.");

@@ -109,7 +109,7 @@ def _write_large(case_dir, case, V, F, extra):
     return stats
 
 
-def build_scaling() -> None:
+def build_scaling(previews: bool = True) -> None:
     """Proposal 'Scaling Experiments': ~100K and ~1M+ face versions of cases 01 and 02."""
     print("scaling variants")
     items = []
@@ -128,8 +128,9 @@ def build_scaling() -> None:
         stats = _write_large(d, case, V, F, meta | {"expected_samples_max_error": float(err)})
         sl = case["slice"]
         stp = 12 if len(F) < 300_000 else 24
-        w = heat(V, F, sl, stp)
-        items.append((f"01 {stats['faces']:,} faces (preview every {stp} px)", w, sl))
+        if previews:
+            w = heat(V, F, sl, stp)
+            items.append((f"01 {stats['faces']:,} faces (preview every {stp} px)", w, sl))
         print(f"    {time.time() - t:.0f}s")
 
     S2, w2 = _samples("02-edge-vertex")
@@ -150,9 +151,10 @@ def build_scaling() -> None:
                                                     "expected_samples_max_error": float(err),
                                                     "pixel_alignment": lattice_alignment(case["slice"], 2.0 ** -8)})
         sl = case["slice"]
-        if len(F) < 300_000:
+        if previews and len(F) < 300_000:
             w = heat(V, F, sl, 12)
             items.append((f"02 {stats['faces']:,} faces (preview every 12 px)", w, sl))
         print(f"    {time.time() - t:.0f}s")
-    family_montage("Scaling: finer tessellations (CPU reference, coarse preview)", items,
-                   PREV / "overview-scaling.png", ncols=3)
+    if previews:
+        family_montage("Scaling: finer tessellations (CPU reference, coarse preview)", items,
+                       PREV / "overview-scaling.png", ncols=3)

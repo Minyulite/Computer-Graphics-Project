@@ -4,6 +4,7 @@
 #include "common/solid_angle_fp32.glsl"
 #include "common/ray_proximity.glsl"
 layout(local_size_x=64) in;
+layout(constant_id=0) const uint phase=0;
 layout(set=0,binding=0) uniform accelerationStructureEXT scene;
 layout(set=0,binding=1,std430) readonly buffer Vertices { vec4 vertices[]; };
 layout(set=0,binding=2,std430) readonly buffer Faces { uint indices[]; };
@@ -22,6 +23,7 @@ layout(push_constant) uniform Parameters {
     uint total_edges,total_faces,phase,attempt;
     uint max_retries,candidate_limit;
     float epsilon,proximity;
+    uint slot_base,slot_end;
 } p;
 
 bool finite(float value) { return !isnan(value) && !isinf(value); }
@@ -70,16 +72,16 @@ void decide(inout Sample s) {
     }
 }
 void main() {
-    uint slot=gl_GlobalInvocationID.x;
-    if (slot>=p.count) return;
+    uint slot=gl_GlobalInvocationID.x+p.slot_base;
+    if (slot>=p.count || slot>=p.slot_end) return;
     vec3 q=queries[p.base+slot].xyz;
     Sample s;
-    if (p.phase==0 && p.attempt==0) {
+    if (phase==0 && p.attempt==0) {
         s=Sample(vec4(0),uvec4(0),uvec4(0),uvec4(0xffffffffu,0,0,0x7f800000u));
         trace_attempt(q,directions[0],s);
     } else {
         s=results[slot];
-        if (p.phase==3) {
+        if (phase==3) {
             if ((s.result.z&64u)==0) return;
             for (uint i=0;i<p.tile_count;++i) {
                 uint f=3*(p.tile_base+i);
@@ -92,8 +94,8 @@ void main() {
             }
         } else {
             if (done(s)) return;
-            if (p.phase==0) trace_attempt(q,directions[p.attempt],s);
-            else if (p.phase==1 && s.hits.w==0) {
+            if (phase==0) trace_attempt(q,directions[p.attempt],s);
+            else if (phase==1 && s.hits.w==0) {
                 bool valid=true;
                 // Each attempt derives its own closing cone from its new ray.
                 vec3 apex=scaled_direction(-directions[p.attempt].xyz,valid); float apex_length=length(apex);
@@ -106,7 +108,7 @@ void main() {
                     accumulate(s.field.x,s.field.y,angle);
                     if (s.hits.w!=0) break; // An unused partial cone is never accepted.
                 }
-            } else if (p.phase==2) decide(s);
+            } else if (phase==2) decide(s);
         }
     }
     results[slot]=s;

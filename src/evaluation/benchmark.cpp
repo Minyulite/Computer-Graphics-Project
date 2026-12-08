@@ -126,7 +126,8 @@ void benchmark_case(const VulkanContext& context,const TestCase& testcase,const 
         {"gpu_compute_target_ms",16.6},{"memory_target_bytes",256000000},{"memory_scope","application-owned VkDeviceMemory; excludes driver-private and swapchain allocations"},
         {"gpu",{{"name",context.device_info().name},{"driver",context.device_info().driver},{"api",api_version_string(context.device_info().api_version)}}},
         {"batch_limits",{{"dispatches_per_submit",options.dispatches_per_submit},{"brute_queries",BruteForceOptions{}.query_batch},{"brute_faces",BruteForceOptions{}.face_batch},
-            {"ray_queries_requested",PaperOptions{}.query_batch},{"ray_edge_tile_max",PaperOptions{}.edge_batch},{"cone_pairs_per_dispatch",262144},{"ray_patch_work_budget",16777216}}}};
+            {"ray_queries_requested",PaperOptions{}.query_batch},{"readback_queries",PaperOptions{}.readback_batch},
+            {"ray_edge_tile_max",PaperOptions{}.edge_batch},{"cone_pairs_per_dispatch",262144},{"ray_candidate_work_budget",67108864},{"patch_work_budget",16777216}}}};
 #ifdef NDEBUG
     report["build"]="Release";
 #else

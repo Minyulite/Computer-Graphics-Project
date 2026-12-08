@@ -5,6 +5,7 @@
 #include "vulkan/submission.hpp"
 #include "vulkan/query_workspace.hpp"
 #include "vulkan/dispatch_batch.hpp"
+#include "algorithms/brute_force/surface_fallback.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -18,8 +19,10 @@ struct Parameters {
     std::uint32_t total_edges,total_faces,phase,attempt;
     std::uint32_t max_retries,candidate_limit;
     float epsilon,proximity;
+    std::uint32_t slot_base=0;
+    std::uint32_t slot_end=0;
 };
-static_assert(sizeof(Parameters)==48);
+static_assert(sizeof(Parameters)==56);
 using GpuPoint=std::array<float,4>;
 double elapsed(std::chrono::steady_clock::time_point start) {
     return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
@@ -37,8 +40,9 @@ struct RayRetryEvaluator::Impl {
     VkDescriptorSetLayout descriptor_layout{};
     VkDescriptorPool descriptors{};
     VkPipelineLayout layout{};
-    VkPipeline pipeline{};
+    std::array<VkPipeline,3> pipelines{};
     std::unique_ptr<QueryWorkspace> workspace;
+    std::unique_ptr<BruteForceEvaluator> fallback;
     Impl(const VulkanContext& c,const Mesh& mesh) : context(c),boundary(oriented_boundary(mesh)),scene(c,mesh) {
         statistics.scene=scene.statistics(); statistics.oriented_edges=boundary.oriented_edges;
         statistics.edge_records=boundary.edges.size(); statistics.boundary_ms=boundary.wall_ms;
@@ -56,7 +60,7 @@ struct RayRetryEvaluator::Impl {
     ~Impl() {
         workspace.reset();
         const auto device=context.device();
-        if (pipeline) vkDestroyPipeline(device,pipeline,nullptr);
+        for (auto pipeline:pipelines) if (pipeline) vkDestroyPipeline(device,pipeline,nullptr);
         if (layout) vkDestroyPipelineLayout(device,layout,nullptr);
         if (descriptors) vkDestroyDescriptorPool(device,descriptors,nullptr);
         if (descriptor_layout) vkDestroyDescriptorSetLayout(device,descriptor_layout,nullptr);
@@ -97,7 +101,11 @@ struct RayRetryEvaluator::Impl {
         VkComputePipelineCreateInfo create{}; create.sType=VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO; create.layout=layout;
         create.stage.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; create.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;
         create.stage.module=shader; create.stage.pName="main";
-        check_result(vkCreateComputePipelines(device,VK_NULL_HANDLE,1,&create,nullptr,&pipeline),"vkCreateComputePipelines(ray retry)");
+        const VkSpecializationMapEntry entry{0,0,sizeof(std::uint32_t)};
+        for (std::uint32_t phase=0;phase<pipelines.size();++phase) {
+            const VkSpecializationInfo specialization{1,&entry,sizeof(phase),&phase}; create.stage.pSpecializationInfo=&specialization;
+            check_result(vkCreateComputePipelines(device,VK_NULL_HANDLE,1,&create,nullptr,&pipelines[phase]),"vkCreateComputePipelines(ray retry phase)");
+        }
         Submission submission(context); const auto commands=submission.begin();
         const VkBufferCopy copy{0,0,bytes}; vkCmdCopyBuffer(commands,upload.handle(),edges->handle(),1,&copy);
         memory_barrier(commands,VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -107,7 +115,9 @@ struct RayRetryEvaluator::Impl {
 };
 RayRetryEvaluator::RayRetryEvaluator(const VulkanContext& context,const Mesh& mesh,const std::filesystem::path& shader) {
     const auto start=std::chrono::steady_clock::now();
-    impl_=std::make_unique<Impl>(context,mesh); impl_->initialize(shader); impl_->statistics.setup_ms=elapsed(start);
+    impl_=std::make_unique<Impl>(context,mesh); impl_->initialize(shader);
+    impl_->fallback=std::make_unique<BruteForceEvaluator>(context,mesh,shader.parent_path()/"direct_fallback.comp.spv",Precision::fp32,true);
+    impl_->statistics.setup_ms=elapsed(start);
 }
 RayRetryEvaluator::~RayRetryEvaluator()=default;
 const PaperStatistics& RayRetryEvaluator::statistics() const { return impl_->statistics; }
@@ -125,8 +135,10 @@ RetryResult RayRetryEvaluator::evaluate(std::span<const Vec3> queries,const Retr
     const auto& context=impl_->context; const auto device=context.device();
     VkPhysicalDeviceProperties properties{}; vkGetPhysicalDeviceProperties(context.physical_device(),&properties);
     const auto triangles=impl_->statistics.scene.triangles;
-    const auto batch=std::min({options.query_batch,16777216/std::min(triangles,options.candidate_limit),std::uint32_t(queries.size())});
-    const auto edge_batch=std::min(options.edge_batch,262144/batch);
+    if (!options.readback_batch || options.readback_batch>65536) throw std::runtime_error("Readback batch must be 1..65536.");
+    const auto batch=std::min(options.readback_batch,std::uint32_t(queries.size()));
+    const auto dispatch_queries=std::min({options.query_batch,67108864/std::min(triangles,options.candidate_limit),batch});
+    const auto edge_batch=std::min(options.edge_batch,262144/dispatch_queries);
     if (properties.limits.maxComputeWorkGroupInvocations<64 || properties.limits.maxComputeWorkGroupSize[0]<64 ||
         (batch+63)/64>properties.limits.maxComputeWorkGroupCount[0]) throw std::runtime_error("Ray-retry workgroups exceed device limits.");
     const VkDeviceSize input_bytes=queries.size()*sizeof(GpuPoint),direction_bytes=(options.max_retries+1)*sizeof(GpuPoint);
@@ -139,10 +151,12 @@ RetryResult RayRetryEvaluator::evaluate(std::span<const Vec3> queries,const Retr
     for (const auto& query : queries) {
         const auto q=fp32_coordinates(query);
         points.push_back({static_cast<float>(q[0]),static_cast<float>(q[1]),static_cast<float>(q[2]),0});
-        maximum_distance=std::max(maximum_distance,std::hypot(q[0]-impl_->center[0],q[1]-impl_->center[1],q[2]-impl_->center[2]));
+        const auto dx=q[0]-impl_->center[0],dy=q[1]-impl_->center[1],dz=q[2]-impl_->center[2];
+        maximum_distance=std::max(maximum_distance,dx*dx+dy*dy+dz*dz);
         if (points.size()%256==0) checkpoint();
     }
     std::vector<GpuPoint> schedule;
+    maximum_distance=std::sqrt(maximum_distance);
     for (std::uint32_t i=0;i<=options.max_retries;++i) {
         const auto d=fp32_coordinates(i==0?options.direction:options.directions[i-1]);
         const auto norm=std::hypot(d[0],d[1],d[2]);
@@ -201,16 +215,19 @@ RetryResult RayRetryEvaluator::evaluate(std::span<const Vec3> queries,const Retr
                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_SHADER_WRITE_BIT);
         },false);
         const auto dispatch=[&](std::uint32_t phase,std::uint32_t attempt,std::uint32_t tile_base=0,std::uint32_t tile_count=0) {
+            for (std::uint32_t slot=0;slot<count;slot+=dispatch_queries) {
+            const auto lanes=std::min(dispatch_queries,count-slot);
             checkpoint(); work.record(phase,[&](VkCommandBuffer cmd) {
-            memory_barrier(cmd,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
+            if (slot==0) memory_barrier(cmd,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_SHADER_WRITE_BIT);
-            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->pipeline);
+            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->pipelines[phase]);
             vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->layout,0,1,&descriptor,0,nullptr);
             const Parameters p{static_cast<std::uint32_t>(base),count,tile_base,tile_count,edge_count,triangles,phase,attempt,
-                options.max_retries,options.candidate_limit,options.barycentric_epsilon,proximity};
+                options.max_retries,options.candidate_limit,options.barycentric_epsilon,proximity,slot,slot+lanes};
             vkCmdPushConstants(cmd,impl_->layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(p),&p);
-            vkCmdDispatch(cmd,(count+63)/64,1,1);
+            vkCmdDispatch(cmd,(lanes+63)/64,1,1);
             });
+            }
         };
         const auto read_results=[&] {
             checkpoint(); work.record(7,[&](VkCommandBuffer cmd) {
@@ -233,13 +250,6 @@ RetryResult RayRetryEvaluator::evaluate(std::span<const Vec3> queries,const Retr
             }
             if (!pending) break;
         }
-        std::uint32_t fallback_count=0;
-        for (std::uint32_t i=0;i<count;++i) { RetrySample s; std::memcpy(&s,bytes+i*sizeof(s),sizeof(s)); if (s.flags&64U) ++fallback_count; }
-        if (fallback_count) {
-            const auto face_batch=std::min(16384U,262144/fallback_count);
-            for (std::uint32_t first=0;first<triangles;) { const auto n=std::min(face_batch,triangles-first); dispatch(3,0,first,n); first+=n; }
-            bytes=read_results();
-        }
         for (VkDeviceSize i=count*sizeof(RetrySample);i<output_bytes;i+=4) {
             std::uint32_t word; std::memcpy(&word,bytes+i,4);
             if (word!=0xcdcdcdcdU) throw std::runtime_error("Ray-retry shader overwrote an output guard.");
@@ -250,10 +260,10 @@ RetryResult RayRetryEvaluator::evaluate(std::span<const Vec3> queries,const Retr
             if (!s.attempts || s.attempts>options.max_retries+1 || hits>options.candidate_limit || s.near_edge_hits>hits ||
                 s.total_candidates<hits || s.total_candidates>s.attempts*options.candidate_limit || (s.flags&~1535U) ||
                 (s.attempt_flags&~31U) || (s.primary_flags&~31U) || (s.warning_flags&~31U) || (s.flags&31U)!=s.warning_flags ||
-                (direct ? s.direction_index!=UINT32_MAX || s.fallback_faces!=triangles :
+                (direct ? s.direction_index!=UINT32_MAX || s.fallback_faces!=0 :
                     s.direction_index!=s.attempts-1 || s.fallback_faces!=0 || s.attempt_flags!=0) ||
                 ((s.flags&1024U)!=0)!=(s.attempts>1) || ((s.flags&32U)!=0)!=(!direct && s.attempts>1) ||
-                ((s.flags&128U)!=0 && !direct) || (!std::isfinite(s.value) && !(s.flags&256U)))
+                ((s.flags&128U)!=0 && !direct) || (!std::isfinite(s.value) && !(s.flags&(256U|64U))))
                 throw std::runtime_error("Invalid ray-retry diagnostic readback.");
             result.diagnostics.push_back(s); result.field.values.push_back(s.value);
         }
@@ -263,6 +273,7 @@ RetryResult RayRetryEvaluator::evaluate(std::span<const Vec3> queries,const Retr
     result.field.upload_ms+=work.phase_ms[6]; result.field.download_ms=work.phase_ms[7]; result.field.dispatches=work.dispatches;
     result.field.submissions=submission.count()-initial_submissions;
     result.trace_ms=work.phase_ms[0]; result.cone_ms=work.phase_ms[1]; result.decision_ms=work.phase_ms[2]; result.fallback_ms=work.phase_ms[3];
+    resolve_surface_fallback(*impl_->fallback,queries,result,options);
     result.field.wall_ms=elapsed(start); return result;
 }
 } // namespace winding

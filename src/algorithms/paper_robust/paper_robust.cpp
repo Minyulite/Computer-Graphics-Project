@@ -6,6 +6,7 @@
 #include "vulkan/submission.hpp"
 #include "vulkan/query_workspace.hpp"
 #include "vulkan/dispatch_batch.hpp"
+#include "algorithms/brute_force/surface_fallback.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -40,8 +41,9 @@ struct PaperRobustEvaluator::Impl {
     VkDescriptorSetLayout descriptor_layout{};
     VkDescriptorPool descriptors{};
     VkPipelineLayout layout{};
-    VkPipeline pipeline{};
+    std::array<VkPipeline,5> pipelines{};
     std::unique_ptr<QueryWorkspace> workspace;
+    std::unique_ptr<BruteForceEvaluator> fallback;
     Impl(const VulkanContext& c,const Mesh& mesh) : context(c),topology(robust_topology(mesh)),scene(c,mesh) {
         statistics.scene=scene.statistics(); statistics.oriented_edges=topology.boundary.oriented_edges;
         statistics.edge_records=topology.boundary.edges.size(); statistics.topology_ms=topology.wall_ms;
@@ -59,7 +61,7 @@ struct PaperRobustEvaluator::Impl {
     ~Impl() {
         workspace.reset();
         const auto device=context.device();
-        if (pipeline) vkDestroyPipeline(device,pipeline,nullptr);
+        for (auto pipeline:pipelines) if (pipeline) vkDestroyPipeline(device,pipeline,nullptr);
         if (layout) vkDestroyPipelineLayout(device,layout,nullptr);
         if (descriptors) vkDestroyDescriptorPool(device,descriptors,nullptr);
         if (descriptor_layout) vkDestroyDescriptorSetLayout(device,descriptor_layout,nullptr);
@@ -104,7 +106,11 @@ struct PaperRobustEvaluator::Impl {
         VkComputePipelineCreateInfo create{}; create.sType=VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO; create.layout=layout;
         create.stage.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO; create.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;
         create.stage.module=shader; create.stage.pName="main";
-        check_result(vkCreateComputePipelines(device,VK_NULL_HANDLE,1,&create,nullptr,&pipeline),"vkCreateComputePipelines(paper robust)");
+        const VkSpecializationMapEntry entry{0,0,sizeof(std::uint32_t)};
+        for (std::uint32_t phase=0;phase<pipelines.size();++phase) {
+            const VkSpecializationInfo specialization{1,&entry,sizeof(phase),&phase}; create.stage.pSpecializationInfo=&specialization;
+            check_result(vkCreateComputePipelines(device,VK_NULL_HANDLE,1,&create,nullptr,&pipelines[phase]),"vkCreateComputePipelines(paper robust phase)");
+        }
         Submission submission(context);
         const auto commands=submission.begin();
         const VkBufferCopy boundary_copy{0,0,statistics.boundary_bytes},topology_copy{statistics.boundary_bytes,0,statistics.topology_bytes};
@@ -118,6 +124,7 @@ struct PaperRobustEvaluator::Impl {
 PaperRobustEvaluator::PaperRobustEvaluator(const VulkanContext& context,const Mesh& mesh,const std::filesystem::path& shader) {
     const auto start=std::chrono::steady_clock::now();
     impl_=std::make_unique<Impl>(context,mesh); impl_->initialize(shader);
+    impl_->fallback=std::make_unique<BruteForceEvaluator>(context,mesh,shader.parent_path()/"direct_fallback.comp.spv",Precision::fp32,true);
     impl_->statistics.setup_ms=elapsed(start);
 }
 PaperRobustEvaluator::~PaperRobustEvaluator()=default;
@@ -141,9 +148,11 @@ RobustResult PaperRobustEvaluator::evaluate(std::span<const Vec3> queries,const 
         direction_length<std::sqrt(std::numeric_limits<float>::min()))
         throw std::runtime_error("Paper-robust ray norm is not representable for FP32 proximity checks.");
     const auto triangles=impl_->statistics.scene.triangles;
-    const auto batch=std::min({options.query_batch,
-        16777216/std::min(triangles,options.candidate_limit),16777216/(3*options.patch_capacity*options.patch_capacity),std::uint32_t(queries.size())});
-    const auto edge_batch=std::min(options.edge_batch,262144/batch);
+    if (!options.readback_batch || options.readback_batch>65536) throw std::runtime_error("Readback batch must be 1..65536.");
+    const auto batch=std::min(options.readback_batch,std::uint32_t(queries.size()));
+    const auto dispatch_queries=std::min({options.query_batch,67108864/std::min(triangles,options.candidate_limit),batch});
+    const auto patch_queries=std::min(dispatch_queries,16777216/(3*options.patch_capacity*options.patch_capacity));
+    const auto edge_batch=std::min(options.edge_batch,262144/dispatch_queries);
     if (properties.limits.maxComputeWorkGroupInvocations<64 || properties.limits.maxComputeWorkGroupSize[0]<64 ||
         (batch+63)/64>properties.limits.maxComputeWorkGroupCount[0]) throw std::runtime_error("Paper-robust workgroups exceed device limits.");
     const VkDeviceSize input_bytes=queries.size()*sizeof(GpuPoint);
@@ -156,9 +165,11 @@ RobustResult PaperRobustEvaluator::evaluate(std::span<const Vec3> queries,const 
     for (const auto& query : queries) {
         const auto q=fp32_coordinates(query);
         points.push_back({static_cast<float>(q[0]),static_cast<float>(q[1]),static_cast<float>(q[2]),0});
-        maximum_distance=std::max(maximum_distance,std::hypot(q[0]-impl_->center[0],q[1]-impl_->center[1],q[2]-impl_->center[2]));
+        const auto dx=q[0]-impl_->center[0],dy=q[1]-impl_->center[1],dz=q[2]-impl_->center[2];
+        maximum_distance=std::max(maximum_distance,dx*dx+dy*dy+dz*dz);
         if (points.size()%256==0) checkpoint();
     }
+    maximum_distance=std::sqrt(maximum_distance);
     const auto reach=(maximum_distance+impl_->radius+std::max(1.,impl_->radius*.01))/direction_length;
     if (!std::isfinite(reach) || reach>std::numeric_limits<float>::max() || reach<std::numeric_limits<float>::min())
         throw std::runtime_error("Paper-robust ray range is not representable in FP32.");
@@ -213,17 +224,21 @@ RobustResult PaperRobustEvaluator::evaluate(std::span<const Vec3> queries,const 
                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_SHADER_WRITE_BIT);
         },false);
         const auto dispatch=[&](std::uint32_t phase,std::uint32_t tile_base=0,std::uint32_t tile_count=0) {
+            const auto tile_queries=phase==2 ? patch_queries:dispatch_queries;
+            for (std::uint32_t slot=0;slot<count;slot+=tile_queries) {
+            const auto lanes=std::min(tile_queries,count-slot);
             checkpoint(); work.record(phase,[&](VkCommandBuffer cmd) {
-            memory_barrier(cmd,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
+            if (slot==0) memory_barrier(cmd,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_SHADER_WRITE_BIT);
-            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->pipeline);
+            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->pipelines[phase]);
             vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->layout,0,1,&descriptor,0,nullptr);
             const Parameters p{{static_cast<float>(direction[0]),static_cast<float>(direction[1]),static_cast<float>(direction[2]),0},
                 static_cast<std::uint32_t>(base),count,tile_base,tile_count,edge_count,triangles,phase,options.patch_capacity,
-                impl_->topology.face_edges_offset,options.candidate_limit,static_cast<float>(reach),options.barycentric_epsilon,proximity};
+                impl_->topology.face_edges_offset,options.candidate_limit,static_cast<float>(reach),options.barycentric_epsilon,proximity,slot,slot+lanes};
             vkCmdPushConstants(cmd,impl_->layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(p),&p);
-            vkCmdDispatch(cmd,(count+63)/64,1,1);
+            vkCmdDispatch(cmd,(lanes+63)/64,1,1);
             });
+            }
         };
         dispatch(0);
         for (std::uint32_t first=0;first<edge_count;) { const auto n=std::min(edge_batch,edge_count-first); dispatch(1,first,n); first+=n; }
@@ -234,20 +249,15 @@ RobustResult PaperRobustEvaluator::evaluate(std::span<const Vec3> queries,const 
             checkpoint(); work.record(7,[&](VkCommandBuffer cmd) {
                 memory_barrier(cmd,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                                VK_ACCESS_2_SHADER_WRITE_BIT|VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_READ_BIT);
-                const VkBufferCopy output_copy{0,0,output_bytes},scratch_copy{0,output_bytes,scratch_bytes};
+                const auto guard_start=VkDeviceSize(count)*options.patch_capacity*4;
+                const VkBufferCopy output_copy{0,0,output_bytes},scratch_copy{guard_start,output_bytes+guard_start,scratch_bytes-guard_start};
                 vkCmdCopyBuffer(cmd,gpu_output.handle(),download.handle(),1,&output_copy);
                 vkCmdCopyBuffer(cmd,scratch.handle(),download.handle(),1,&scratch_copy);
                 memory_barrier(cmd,VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_HOST_BIT,VK_ACCESS_2_HOST_READ_BIT);
             },false);
             work.flush(); return static_cast<const std::byte*>(download.map_for_read());
         };
-        auto* bytes=read_results(); std::uint32_t fallback_count=0;
-        for (std::uint32_t i=0;i<count;++i) { RobustSample s; std::memcpy(&s,bytes+i*sizeof(s),sizeof(s)); if (s.flags&64U) ++fallback_count; }
-        if (fallback_count) {
-            const auto face_batch=std::min(16384U,262144/fallback_count);
-            for (std::uint32_t first=0;first<triangles;) { const auto n=std::min(face_batch,triangles-first); dispatch(5,first,n); first+=n; }
-            bytes=read_results();
-        }
+        const auto* bytes=read_results();
         const auto verify=[&](VkDeviceSize first,VkDeviceSize last) {
             for (auto i=first;i<last;i+=4) { std::uint32_t word; std::memcpy(&word,bytes+i,4);
                 if (word!=0xcdcdcdcdU) throw std::runtime_error("Paper-robust shader overwrote a result or scratch guard."); }
@@ -259,7 +269,7 @@ RobustResult PaperRobustEvaluator::evaluate(std::span<const Vec3> queries,const 
             if (sample.back_hits+sample.front_hits>options.candidate_limit || sample.near_edge_hits>sample.back_hits+sample.front_hits ||
                 sample.patch_faces>options.patch_capacity || (sample.flags&~2047U) ||
                 (sample.fallback_faces && sample.fallback_faces!=triangles) ||
-                (!std::isfinite(sample.value) && !(sample.flags&256U)))
+                (!std::isfinite(sample.value) && !(sample.flags&(256U|64U))))
                 throw std::runtime_error("Invalid paper-robust diagnostic readback.");
             result.diagnostics.push_back(sample); result.field.values.push_back(sample.value);
         }
@@ -270,6 +280,7 @@ RobustResult PaperRobustEvaluator::evaluate(std::span<const Vec3> queries,const 
     result.field.submissions=submission.count()-initial_submissions;
     result.ray_ms=work.phase_ms[0]; result.boundary_ms=work.phase_ms[1]+work.phase_ms[3];
     result.correction_ms=work.phase_ms[2]+work.phase_ms[4]; result.fallback_ms=work.phase_ms[5];
+    resolve_surface_fallback(*impl_->fallback,queries,result,options);
     result.field.wall_ms=elapsed(start); return result;
 }
 } // namespace winding

@@ -36,6 +36,9 @@ Base cases only, 64 x 36 only (a fast first pass, a few minutes).
 param(
     [double]$StepBudgetMinutes = 10,
     [double]$FullResolutionBudgetMinutes = 30,
+    [string]$ResumeFrom,
+    [ValidateRange(1,512)][int]$ScaleAccuracyWidth=16,
+    [ValidateRange(1,512)][int]$ScaleAccuracyHeight=9,
     [switch]$Quick,
     [switch]$SkipBuild,
     [switch]$SkipAccuracy,
@@ -50,6 +53,10 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $root
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $out = Join-Path $root "results\checkpoint16\$stamp"
+if ($ResumeFrom) {
+    $out=(Resolve-Path -LiteralPath $ResumeFrom).Path
+    if (-not $out.StartsWith((Join-Path $root 'results\checkpoint16\'),[StringComparison]::OrdinalIgnoreCase)) { throw 'Resume folder must be under results/checkpoint16.' }
+}
 foreach ($d in 'build','accuracy','ablation','benchmark') { New-Item -ItemType Directory -Force -Path (Join-Path $out $d) | Out-Null }
 $failures = New-Object System.Collections.Generic.List[string]
 $bases = @('01-typical','02-edge-vertex','03-high-boundary')
@@ -106,13 +113,15 @@ foreach ($b in $bases) {
     }
 }
 
-[ordered]@{
+$runSettings=[ordered]@{
     started = (Get-Date).ToString('s'); commit = (& $git rev-parse --short HEAD); branch = (& $git rev-parse --abbrev-ref HEAD)
     uncommitted_changes = [bool]((& $git status --porcelain --untracked-files=no) -ne $null); powershell = $PSVersionTable.PSVersion.ToString()
     quick = [bool]$Quick; skip_scale = [bool]$SkipScale; step_budget_minutes = $StepBudgetMinutes
     full_resolution_budget_minutes = $FullResolutionBudgetMinutes; manifests = @($manifests | ForEach-Object { $_.path })
-    skipped_manifests = @($skippedManifests)
-} | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $out 'run.json')
+    skipped_manifests = @($skippedManifests); scale_accuracy_resolution=@($ScaleAccuracyWidth,$ScaleAccuracyHeight)
+}
+if ($ResumeFrom) { Add-Line (Join-Path $out 'resumes.jsonl') $runSettings }
+else { $runSettings | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $out 'run.json') }
 foreach ($s in $skippedManifests) { Write-Host "  skipping $s" -ForegroundColor Yellow }
 
 # 1. Build ---------------------------------------------------------------------
@@ -123,9 +132,20 @@ if (-not $SkipBuild) {
     if ((Invoke-Logged $cmake @('--build','--preset','release','--parallel') "$out\build\build-release.log") -ne 0) { throw "The Release build failed; see $out\build." }
 }
 if (-not (Test-Path $lab)) { throw "Missing $lab; run without -SkipBuild." }
+if ($ResumeFrom) {
+    $previousHash=(Get-Content "$out\build\binary-sha256.json" -Raw | ConvertFrom-Json).Hash
+    if ($previousHash -ne (Get-FileHash -LiteralPath $lab -Algorithm SHA256).Hash) { throw 'Resume binary differs from the original run; start a new results folder.' }
+}
 if ((Invoke-Logged $lab @('--info','--no-validation') "$out\build\device-info.log") -ne 0) {
     throw "No GPU here meets the requirements (Vulkan ray query + FP64 shaders); see $out\build\device-info.log."
 }
+$sourceHashes = Get-ChildItem (Join-Path $root 'src'),(Join-Path $root 'shaders') -Recurse -File | Sort-Object FullName | ForEach-Object {
+    [ordered]@{path=$_.FullName.Substring($root.Length+1).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower()}
+}
+@($sourceHashes) | ConvertTo-Json | Set-Content -Encoding UTF8 "$out\source-sha256.json"
+Get-FileHash -LiteralPath $lab -Algorithm SHA256 | ConvertTo-Json | Set-Content -Encoding UTF8 "$out\build\binary-sha256.json"
+$telemetry=Get-Command nvidia-smi -ErrorAction SilentlyContinue
+if ($telemetry) { & $telemetry.Source --query-gpu=name,driver_version,pstate,clocks.sm,clocks.mem,temperature.gpu,power.draw --format=csv | Set-Content -Encoding UTF8 "$out\build\gpu-start.csv" }
 
 # Pairs: the manifest pair, plus one more so all three accuracy methods appear.
 function Get-Pairs([string]$Manifest) {
@@ -139,6 +159,10 @@ function Invoke-Evaluate($Entry, [string]$Source, [int]$Width, [int]$Height, $Pa
     $query = $(if ($Source -eq 'samples') { 'samples' } else { "slice${Width}x${Height}" })
     $tag = "{0}__{1}__{2}-{3}" -f (Get-Tag $id), $query, $Pair.pair[0], $Pair.pair[1]
     $csv = "$Directory\$tag.csv"
+    if ($ResumeFrom -and (Test-Path "$csv.summary.json") -and (Test-Path $Index)) {
+        $completed=Get-Content $Index | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.tag -eq $tag -and $_.status -ne 'error' }
+        if ($completed) { Write-Host "  resume: $tag already complete"; return }
+    }
     $arguments = @('--evaluate','--case',$Entry.path,'--no-validation','--output',$csv)
     if ($Source -eq 'slice') { $arguments += @('--slice','--resolution',"$Width","$Height") }
     if (-not $Pair.manifest) { $arguments += @('--methods',$Pair.pair[0],$Pair.pair[1]) }
@@ -158,7 +182,8 @@ if (-not $SkipAccuracy) {
     foreach ($m in $manifests) {
         foreach ($p in (Get-Pairs $m.path)) {
             if (Test-Samples $m.path) { Invoke-Evaluate $m 'samples' 0 0 $p "$out\accuracy" "$out\accuracy\index.jsonl" }
-            Invoke-Evaluate $m 'slice' 64 36 $p "$out\accuracy" "$out\accuracy\index.jsonl"
+            if ($m.variant -like 'scale-*') { Invoke-Evaluate $m 'slice' $ScaleAccuracyWidth $ScaleAccuracyHeight $p "$out\accuracy" "$out\accuracy\index.jsonl" }
+            else { Invoke-Evaluate $m 'slice' 64 36 $p "$out\accuracy" "$out\accuracy\index.jsonl" }
         }
     }
 }
@@ -167,6 +192,7 @@ if (-not $SkipAccuracy) {
 function Invoke-Benchmark([string]$Manifest, [string]$Id, [string[]]$Pair, [int]$Width, [int]$Height, [int]$Warmup, [int]$Iterations) {
     $tag = "{0}__{1}-{2}__{3}x{4}" -f (Get-Tag $Id), $Pair[0], $Pair[1], $Width, $Height
     $json = "$out\benchmark\$tag.json"
+    if ($ResumeFrom -and (Test-Path $json)) { Write-Host "  resume: $tag already complete"; return $json }
     $arguments = @('--benchmark','--case',$Manifest,'--resolution',"$Width","$Height",'--methods',$Pair[0],$Pair[1],
                    '--warmup',"$Warmup",'--iterations',"$Iterations",'--no-validation','--output',$json)
     $started = Get-Date
@@ -198,7 +224,7 @@ if (-not $SkipAblation) {
                 if (-not $last) { Add-Line $ladderIndex ([ordered]@{ case=$b; pair=$name; resolution=$res; status='skipped: previous step missing'; estimate_minutes=$null }); continue }
                 $budget = $(if ($step[0] -eq 1920) { $FullResolutionBudgetMinutes } else { $StepBudgetMinutes })
                 $chosen = $null; $estimate = $null
-                foreach ($plan in @(@(1,5), @(1,3), @(0,1))) {
+                foreach ($plan in @(@(1,5), @(1,3), @(1,1))) {
                     $estimate = [double](& $python "$root\tools\checkpoint15\summarize.py" estimate $last $step[0] $step[1] $plan[0] $plan[1])
                     if ($estimate -le $budget) { $chosen = $plan; break }
                 }

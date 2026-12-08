@@ -161,19 +161,20 @@ def heatmap(csv_path: Path, figure: Path, title: str) -> bool:
     panels += [(f"|{m} - reference|", grid(f"{m}_abs_error"), "error") for m in methods]
     values = np.concatenate([p[1].compressed() for p in panels if p[2] == "value"] or [np.zeros(1)])
     errors = np.concatenate([p[1].compressed() for p in panels if p[2] == "error"] or [np.zeros(1)])
-    vmin, vmax = float(np.nanmin(values)), float(np.nanmax(values))
+    values=values[np.isfinite(values)]; errors=errors[np.isfinite(errors)]
+    vmin, vmax = min(0.,float(values.min())) if values.size else 0., max(1.,float(values.max())) if values.size else 1.
     floor = 1e-9
-    emax = max(float(np.nanmax(errors)) if errors.size else floor, floor * 10)
+    emax = max(float(errors.max()) if errors.size else floor, 1e-4)
     fig, axes = plt.subplots(2, 3, figsize=(11, 4.6), constrained_layout=True)
-    value_cmap = plt.get_cmap("Blues").copy(); value_cmap.set_bad("#bdbdbd")
-    error_cmap = plt.get_cmap("Oranges").copy(); error_cmap.set_bad("#bdbdbd")
+    value_cmap = plt.get_cmap("Blues").copy(); value_cmap.set_bad("#ff00ff")
+    error_cmap = plt.get_cmap("Oranges").copy(); error_cmap.set_bad("#ff00ff")
     layout = [panels[0], panels[1], panels[2], None, panels[3], panels[4]]
     for ax, panel in zip(axes.flat, layout):
         ax.grid(False)
         if panel is None:
             ax.axis("off")
             ax.text(0, 0.5, f"{width} x {height} slice\n{summary['excluded']} grey pixels are within the\n"
-                    f"surface-exclusion distance ({summary['surface_exclusion_distance']})\nand are not scored.",
+                    f"surface-exclusion distance ({summary['surface_exclusion_distance']})\nand are not scored. Magenta = invalid.",
                     color=TEXT, va="center", transform=ax.transAxes)
             continue
         name, image, kind = panel
@@ -185,6 +186,8 @@ def heatmap(csv_path: Path, figure: Path, title: str) -> bool:
             im = ax.imshow(clipped, origin="lower", cmap=error_cmap, norm=matplotlib.colors.LogNorm(floor, emax),
                            interpolation="nearest")
             fig.colorbar(im, ax=ax, shrink=0.85, label=f"absolute error (log, floor {floor:g})")
+        overlay=np.zeros((height,width,4)); overlay[excluded]=[.74,.74,.74,1]
+        ax.imshow(overlay,origin="lower",interpolation="nearest")
         ax.set_title(name, color=TEXT, fontsize=9)
         ax.set_xticks([]); ax.set_yticks([])
     fig.suptitle(title, color=TEXT)
@@ -225,7 +228,9 @@ def benchmark_records(out: Path) -> list[dict]:
             records.append({"case": report["case_id"], "resolution": tuple(report["resolution"]), "queries": report["queries"],
                             "method": m["method"], "gpu_mean": m["gpu_compute_ms"]["mean"], "gpu_median": m["gpu_compute_ms"]["median"],
                             "gpu_p95": m["gpu_compute_ms"]["p95"], "wall_mean": m["run_wall_ms"]["mean"], "setup": m["setup_wall_ms"],
-                            "dispatches": "/".join(map(str, dispatches)), "peak_bytes": m["isolated_memory"]["peak_bytes"],
+                            "dispatches": "/".join(map(str, dispatches)), "peak_bytes": m["isolated_memory"]["device_local_peak_overhead_excluding_input_mesh_bytes"],
+                            "total_peak_bytes":m["isolated_memory"]["peak_bytes"], "warmups":report["warmups"],
+                            "invalid_counts":"/".join(map(str,sorted({s['work']['invalid'] for s in m['samples']}))),
                             "identical": m["repeat_values_identical"], "runs": len(m["samples"]),
                             "fingerprint": m["samples"][0]["fingerprint"] if m["samples"] else None, "gpu": report["gpu"]["name"]})
     return records
@@ -248,14 +253,18 @@ def performance_section(out: Path) -> list[str]:
     if not records:
         return ["## Performance", "", "No benchmark runs in this folder."]
     figures = out / "figures"; figures.mkdir(parents=True, exist_ok=True)
-    lines = ["## Performance (warm, Release, validation off)", "", f"GPU: {records[0]['gpu']}. Times are GPU timestamp "
+    lines = ["## Performance (Release, validation off)", "", f"GPU: {records[0]['gpu']}. Times are GPU timestamp "
              "compute milliseconds per full evaluation (mean over measured runs, order alternated); memory is the "
-             "isolated application-owned peak.", ""]
+             "device-local overhead excluding original mesh storage. Warmup count is explicit; zero means a cold allocation sample. "
+             "The tracker excludes driver-private allocations and swapchains. The memory target is 256,000,000 bytes.", ""]
+    baseline={(r['case'],r['resolution']):r['gpu_mean'] for r in records if r['method']=='brute_force'}
     rows = [[r["case"], f"{r['resolution'][0]}x{r['resolution'][1]}", r["method"], fmt(r["gpu_mean"], 2), fmt(r["gpu_median"], 2),
-             fmt(r["gpu_p95"], 2), fmt(r["setup"], 1), r["dispatches"], fmt(r["peak_bytes"] / 2**20, 2), r["runs"],
-             fmt(r["identical"]), r["fingerprint"]] for r in records]
-    lines += [table(["case", "resolution", "method", "GPU mean ms", "median", "p95", "setup ms", "dispatches",
-                     "peak MiB", "runs", "repeat identical", "fingerprint"], rows, out / "tables" / "performance.csv"), ""]
+             fmt(r["gpu_p95"], 2), fmt(r['queries']/r['gpu_mean']/1000,2) if r['gpu_mean'] else 'n/a',
+             fmt(baseline.get((r['case'],r['resolution']),0)/r['gpu_mean'],2) if baseline.get((r['case'],r['resolution'])) and r['gpu_mean'] else 'n/a',
+             fmt(r["setup"], 1), r["dispatches"], fmt(r["peak_bytes"] / 1e6, 2), r["warmups"], r["runs"],
+             r["invalid_counts"],fmt(r["identical"]), r["fingerprint"]] for r in records]
+    lines += [table(["case", "resolution", "method", "GPU mean ms", "median", "p95", "Mqueries/s", "speedup vs BF", "setup ms", "dispatches",
+                     "overhead MB", "warmups", "runs", "raw invalid", "repeat identical", "fingerprint"], rows, out / "tables" / "performance.csv"), ""]
 
     bases = sorted({r["case"] for r in records if "/" not in r["case"]})
     if bases:
@@ -288,12 +297,13 @@ def performance_section(out: Path) -> list[str]:
             x = mesh_stats(r["case"])[key]
             if x is None:
                 continue
-            series.setdefault(r["method"], []).append((max(x, 1), r["gpu_mean"]))
+            series.setdefault(r["method"], []).append((x, r["gpu_mean"]))
             table_rows.append([r["case"], x, r["method"], fmt(r["gpu_mean"], 2), r["dispatches"]])
         if len({p[0] for s in series.values() for p in s}) < 2:
             continue
         fig, ax = plt.subplots(figsize=(5.2, 3.4), constrained_layout=True)
-        line_plot(ax, series, xlabel, "GPU compute ms (64 x 36)")
+        line_plot(ax, series, xlabel, "GPU compute ms (64 x 36)",logx=key!="boundary")
+        if key=="boundary": ax.set_xscale("symlog",linthresh=1)
         ax.set_title(label, color=TEXT); ax.legend(frameon=False, fontsize=8)
         name = f"sweep_{prefix}.png"
         fig.savefig(figures / name); plt.close(fig)

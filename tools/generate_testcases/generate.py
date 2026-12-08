@@ -192,6 +192,7 @@ def main():
                     help="comma list of: base, resolution (Ablation 2), scaling (100K / 1M meshes)")
     ap.add_argument("--knot-z", type=float, default=0.6)
     ap.add_argument("--preview-step", type=int, default=6)
+    ap.add_argument("--skip-previews", action="store_true", help="Skip expensive scaling preview fields; retain meshes, metadata and reference checks.")
     ap.add_argument("--knot-segments", type=int, default=240)
     ap.add_argument("--lattice-n", type=int, default=32)
     a = ap.parse_args()
@@ -203,7 +204,7 @@ def main():
         if "resolution" in parts:
             extras.build_resolution()
         if "scaling" in parts:
-            extras.build_scaling()
+            extras.build_scaling(previews=not a.skip_previews)
 
 
 if __name__ == "__main__":
