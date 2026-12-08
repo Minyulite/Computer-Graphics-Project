@@ -2,6 +2,9 @@
 
 Updated 2026-12-08 during checkpoint 15. Inspect Git status/history before resuming.
 
+The first checkpoint 15 handoff was pushed as `6149e9d` ("Unfinished checkpoint")
+when the previous session ran out of tokens. Work continued from that commit.
+
 ## Git and user preferences
 
 - Branch: `feat/coding`.
@@ -33,9 +36,10 @@ Updated 2026-12-08 during checkpoint 15. Inspect Git status/history before resum
 - Follow-up: `5cebab0`, `feat: allow uncorrected winding comparisons` is committed with
   the user's approved exact title. Inspect history for the hash. Do not amend
   the already delivered checkpoint 14 or request this title's approval again.
-- Checkpoint 15 is in progress, uncommitted and not yet ready for approval.
-  The user explicitly requested continuing and committing. Finish work/checks,
-  then request approval of checkpoint 15's exact title before committing.
+- Checkpoint 15 code is complete. Its GPU verification and measurements are
+  pending one run of `tools/checkpoint15/run_rtx_checks.ps1` on the RTX 3050 Ti
+  (the continuing machine has a GTX 1050 Ti without ray queries). Commit titles
+  still require the user's approval.
 
 ## Checkpoint 15 work in progress
 
@@ -59,13 +63,28 @@ Updated 2026-12-08 during checkpoint 15. Inspect Git status/history before resum
   default 2048 x 128 tiling has not yet been tested.
 - Early batched/cache versions passed core GPU regressions; the latest UI
   resource preparation/gray LOADING state passed six affected Debug tests.
-  More recent benchmark/frame-profile/metadata changes remain unbuilt.
+- Continuation (Claude Code, GTX 1050 Ti + UHD 630 machine): Debug and Release
+  now build with MSVC 19.44 and zero compiler errors/warnings, including the
+  benchmark/frame-profile/metadata changes. All 10 CPU tests pass in both
+  configurations. 51 tests are registered with GPU tests on. The 41 GPU tests
+  cannot run there: neither GPU exposes VK_KHR_ray_query/acceleration_structure.
+- Added tests: brute force's default 2,048 x 128 tiling over 2,049 queries x
+  1,025 faces (18 dispatches, one submission) against the checkpoint 14 tiling
+  and the CPU oracle; DispatchBatch limits, invalid phase, worst-case alternating
+  phases at limit 256 (257 records, two submissions, interval sums), dispatch
+  flag counting and Submission reuse after an abandoned batch.
 - Added headless --benchmark (alternating warm cached methods, CPU/GPU/wall,
   isolated allocation pass, JSON), --warmup/--iterations/--dispatch-limit, and
-  window --profile. Still need compile/fixes, meaningful profiler/batch tests,
-  all Debug/Release checks, before/after numerical comparisons, measured warm
-  results/full-resolution assessment, documentation/AI log, final source review,
-  title approval and checkpoint 15 commit. No testcase inputs changed.
+  window --profile. No testcase inputs changed.
+- `tools/checkpoint15/run_rtx_checks.ps1` performs the remaining checks in one
+  run: all Debug/Release CTests, a before/after build of `5cebab0` with identical
+  64 x 36 CSVs required for 3 cases x 4 methods, warm benchmarks on a budgeted
+  64x36 -> 480x270 -> 1920x1080 ladder, hidden viewer profiles, `summary.md` and
+  a zip. This replaces the earlier ignored `results/checkpoint15-before/` logs,
+  which exist only on the first machine and were cold diagnostics.
+- Remaining: run the script on the RTX GPU, fix anything it reports, write the
+  measured results and full-resolution assessment into PERFORMANCE.md, then
+  request approval of checkpoint 15's title.
 - Separate local source snapshots preserve the earlier states:
   `results/checkpoint10/checkpoint9-source/` (29 files) and
   `results/checkpoint11/checkpoint10-source/` (32 files), each with SHA256

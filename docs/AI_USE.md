@@ -138,6 +138,21 @@ Repository testcases remain untouched. The user approved committing the
 follow-up as `feat: allow uncorrected winding comparisons`; team source review
 remains pending.
 
+Checkpoint 15 continuation (2026-12-08, Claude Code): continued from pushed
+commit `6149e9d` after the previous session ran out of tokens. Built the
+previously unbuilt benchmark/profile/metadata code in Debug and Release (no
+source fixes were needed; zero compiler warnings) and reviewed Submission,
+DispatchBatch, QueryWorkspace, MemoryTracker, Buffer tracking, the brute-force
+evaluator and the benchmark runner. Added GPU tests for the new default brute-force
+tiling (tests/brute_force_gpu_tests.cpp) and DispatchBatch phase/timestamp
+bookkeeping (tests/resource_reuse_gpu_tests.cpp), and the verification script
+tools/checkpoint15/ (run_rtx_checks.ps1, compare_csv.py, summarize.py). The
+helpers were checked on synthetic CSV/JSON data and the script was dry-run with
+its GPU steps skipped; a UTF-8 BOM bug found by that dry run was fixed. The
+machine has no ray-query GPU, so the new GPU tests, all other GPU tests and every
+measurement remain unexecuted until the RTX run. No winding kernel, shader or
+testcase changed.
+
 Checkpoint 7 build correction: the first regular Debug build copied the new
 heatmap shader before the link failed on the running executable. Its old
 runtime shader was restored atomically from checkpoint 6's committed source

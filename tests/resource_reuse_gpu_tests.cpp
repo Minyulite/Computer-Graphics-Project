@@ -1,5 +1,7 @@
 #include "algorithms/paper_robust/paper_robust.hpp"
 #include "algorithms/ray_retry/ray_retry.hpp"
+#include "vulkan/dispatch_batch.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -35,6 +37,34 @@ template<class Evaluator,class Options> void exercise(const VulkanContext& conte
         require(context.memory().snapshot().allocations==before.allocations,"Cancellation lost the cached workspace.");
     }
 }
+template<class Call> bool throws(Call call) { try { call(); } catch (const std::runtime_error&) { return true; } return false; }
+// DispatchBatch in isolation: limits, phase validation, the worst-case
+// timestamp count (every record changes phase), interval bookkeeping and reuse
+// of the Submission after a batch is abandoned by cancellation.
+void dispatch_batch(const VulkanContext& context) {
+    Submission submission(context,258); // QueryWorkspace's capacity.
+    require(throws([&] { DispatchBatch b(submission,0); }) && throws([&] { DispatchBatch b(submission,257); }),"Invalid dispatch limits were accepted.");
+    const auto barrier=[](VkCommandBuffer cmd) {
+        memory_barrier(cmd,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT);
+    };
+    const auto start=submission.count();
+    {
+        DispatchBatch batch(submission,256);
+        require(throws([&] { batch.record(8,barrier); }),"An invalid GPU phase was accepted.");
+        for (unsigned i=0;i<257;++i) batch.record(i%2,barrier,i%3!=0);
+        batch.flush(); batch.flush(); // The second flush has nothing to submit.
+        require(batch.submissions==2 && submission.count()-start==2,"257 alternating records at limit 256 must use exactly two submissions.");
+        require(batch.dispatches==171,"Dispatch counting ignored the dispatch flag.");
+        const double phases=batch.phase_ms[0]+batch.phase_ms[1];
+        require(std::isfinite(batch.compute_ms) && batch.compute_ms>=0 && std::abs(phases-batch.compute_ms)<=1e-9*std::max(1.0,batch.compute_ms),
+            "Phase intervals do not sum to the submitted GPU time.");
+        for (unsigned p=2;p<batch.phase_ms.size();++p) require(batch.phase_ms[p]==0,"Time was attributed to an unused phase.");
+    }
+    { DispatchBatch abandoned(submission,64); abandoned.record(0,barrier); abandoned.record(1,barrier); } // Cancelled before submission.
+    require(submission.count()-start==2,"An abandoned batch was submitted.");
+    DispatchBatch after(submission,64); after.record(3,barrier); after.flush();
+    require(after.submissions==1 && after.phase_ms[3]==after.compute_ms,"Submission was not reusable after an abandoned batch.");
+}
 }
 int main(int argc,char** argv) {
     winding::ValidationMessages messages;
@@ -43,6 +73,7 @@ int main(int argc,char** argv) {
         {
             ContextOptions setup; setup.validation=true; VulkanContext context(setup,messages);
             const std::filesystem::path shaders(argv[1]);
+            dispatch_batch(context);
             Mesh mesh{{{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}},{{0,1,2},{0,2,3}}};
             std::vector<Vec3> queries;
             for (unsigned i=0;i<130;++i) queries.push_back(i%3==0 ? Vec3{0,0,0} : i%3==1 ? Vec3{.25,-.2,0} : Vec3{-1,-1,1});
@@ -68,6 +99,6 @@ int main(int argc,char** argv) {
             const auto m=context.memory().snapshot(); require(!m.live && m.allocations==m.frees,"Retry retained allocations.");
         }
         require(!messages.errors && !messages.warnings,"Vulkan validation failed.");
-        std::cout<<"Four cached methods preserve values/diagnostics with fewer submissions; no warm allocations, cancellation recovery and complete teardown passed.\n";
+        std::cout<<"DispatchBatch limits, phases, timestamp capacity and abandoned-batch reuse passed. Four cached methods preserve values/diagnostics with fewer submissions; no warm allocations, cancellation recovery and complete teardown passed.\n";
     } catch (const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
 }

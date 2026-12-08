@@ -20,7 +20,7 @@ whole remaining project. Commit titles require the user's approval.
 | 12 | Bounded barycentric ray retries, recomputed cones, defined fallback and per-query counters | Implemented; full accuracy/performance evaluation pending |
 | 13 | Distance-based surface exclusion and final accuracy/classification evaluation using correction/retry/fallback statistics | Implemented; final experiment coverage remains pending |
 | 14 | Final comparison viewer: 3D mesh, translucent slice plane, shared slider, paired method heatmaps and absolute-error display | Implemented; error view is raw absolute method difference |
-| 15 | Optimize resource reuse/submissions, measure GPU/CPU/display costs and memory, assess full resolution | Next checkpoint |
+| 15 | Optimize resource reuse/submissions, measure GPU/CPU/display costs and memory, assess full resolution | Code complete; RTX verification run (`tools/checkpoint15/run_rtx_checks.ps1`) pending |
 | 16 | Three testcase experiments, suitability assessment, figures, reproducible commands and final report | Proposed |
 
 The 3D mesh-and-plane view was added after the user showed a mesh with a

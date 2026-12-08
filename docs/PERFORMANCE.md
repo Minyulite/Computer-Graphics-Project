@@ -105,3 +105,44 @@ is the rate of new winding slices.
 The first uncomputed field now shows a gray checkerboard with **LOADING**.
 Computed NaN/Inf values remain magenta. During later updates, the last complete
 field and plane remain visible until the new pair finishes.
+
+## Verification run
+
+Checkpoint 15 is verified and measured by one script. It needs a GPU with
+Vulkan ray queries (NVIDIA RTX 20xx or newer, AMD RX 6000 or newer), Visual
+Studio 2022 Build Tools, the Vulkan SDK, CMake 3.24+, Git and Python 3. Close
+every `winding_lab` window, plug in the laptop and avoid other GPU work, then run
+from the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\checkpoint15\run_rtx_checks.ps1
+```
+
+It writes everything under ignored `results\checkpoint15-rtx\<timestamp>\` and
+a zip of that folder to send back:
+
+1. Configure with `WINDING_ENABLE_GPU_TESTS=ON`; build Debug and Release.
+2. Run all CTests in Debug and Release (51 tests; the GPU tests use validation).
+3. Build commit `5cebab0` (checkpoint 14 follow-up, before checkpoint 15) in
+   `build\baseline-src` / `build\baseline`, export the same 64 x 36 slice from
+   both builds for 3 cases x 4 methods, and require identical CSVs
+   (`numeric\compare.json`). Checkpoint 15 must not change any value or flag.
+4. Warm benchmarks (Release, `--no-validation`) for each manifest pair and for
+   `paper_robust`/`ray_retry`, on 64x36 (1 warmup, 5 iterations), 480x270 and
+   1920x1080. Each step is estimated from the last completed one by query count
+   and uses 1/5, 1/3 or 0/1 warmup/iterations to fit its budget (default 10 min,
+   30 min at 1920x1080; `-StepBudgetMinutes`, `-FullResolutionBudgetMinutes`).
+   Steps over budget are skipped and their estimate is recorded in
+   `benchmark\ladder.jsonl`; `-Quick` runs only 64x36.
+5. Hidden `--viewer --slider-test` profiles at 64 x 36 for all three cases.
+6. `summary.md`: tests, before/after result, benchmark table (GPU mean/median/p95,
+   wall time, submissions, tracked overhead, 16.6 ms and 256 MB checks, repeat
+   fingerprints, invalid counts), ladder decisions and viewer latency.
+
+`-SkipTests`, `-SkipBaseline`, `-SkipBenchmarks` and `-SkipViewer` repeat parts.
+The helpers `compare_csv.py` and `summarize.py` need only the Python standard library.
+
+Results: **pending**. The machine that finished checkpoint 15's code (GTX 1050 Ti
+and UHD 630) has no `VK_KHR_ray_query`/`VK_KHR_acceleration_structure`, so only
+the 10 CPU tests could run there (all pass, Debug and Release). The full-resolution
+assessment will be written here from the RTX run's `summary.md`.

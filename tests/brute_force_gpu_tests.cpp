@@ -92,8 +92,32 @@ void exercise(const winding::VulkanContext& context, const std::filesystem::path
     points = {{.125,.125,.125}};
     options.query_batch = 256; options.face_batch = 1024;
     result = winding::brute_force(context, welded_soup, points, shader, options);
-    require(result.dispatches == 2, "Default face-tile boundary did not run.");
-    near(result.values[0], oracle(welded_soup, points[0]), fp64 ? 2e-10 : 2e-4, "Default face-tile carry");
+    require(result.dispatches == 2, "Checkpoint 14 face-tile boundary did not run.");
+    near(result.values[0], oracle(welded_soup, points[0]), fp64 ? 2e-10 : 2e-4, "Checkpoint 14 face-tile carry");
+    // Checkpoint 15 default tiling (2,048 queries x 128 faces): 2,049 queries and
+    // 1,025 faces cross both a query-batch and eight face-tile boundaries. The
+    // per-query face order is unchanged, so both tilings must agree.
+    {
+        std::vector<Vec3> many;
+        for (int i = 0; i < 2049; ++i) many.push_back({random(generator), random(generator), random(generator)});
+        winding::BruteForceOptions defaults; defaults.precision = precision;
+        require(defaults.query_batch == 2048 && defaults.face_batch == 128, "Checkpoint 15 default tiling changed.");
+        const auto tiled = winding::brute_force(context, welded_soup, many, shader, defaults);
+        const auto legacy = winding::brute_force(context, welded_soup, many, shader, options);
+        require(tiled.dispatches == 18 && legacy.dispatches == 18, "Default query/face tiles were miscounted.");
+        require(tiled.submissions == 1, "18 default dispatches should share one submission.");
+        std::size_t identical = 0;
+        for (std::size_t i = 0; i < many.size(); ++i) {
+            const auto a = tiled.values[i], b = legacy.values[i];
+            if (!std::isfinite(a) || !std::isfinite(b)) { require(!std::isfinite(a) && !std::isfinite(b), "Tilings disagree on finiteness."); continue; }
+            // Inside the tetrahedron the duplicated shell winds 256 times; scale tolerances.
+            const double scale = std::max(1.0, std::abs(b));
+            near(a, b, scale * (fp64 ? 1e-12 : 1e-6), "Default tiling versus checkpoint 14 tiling");
+            if (i % 128 == 0) near(a, oracle(welded_soup, many[i]), scale * (fp64 ? 2e-10 : 2e-4), "Default tiling versus independent oracle");
+            identical += a == b;
+        }
+        std::cout << (fp64 ? "FP64" : "FP32") << " default tiling: " << identical << '/' << many.size() << " values bitwise identical to 256x1024.\n";
+    }
     Mesh unwelded;
     for (const auto& f : original_faces) {
         const auto base = static_cast<std::uint32_t>(unwelded.vertices.size());

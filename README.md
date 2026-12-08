@@ -12,7 +12,10 @@ robustness method. All three compared implementations run on Vulkan.
 
 ## Current state
 
-Checkpoints 1 through 15 are implemented. `winding_lab` initializes Vulkan, checks all GPUs,
+Checkpoints 1 through 14 are implemented and verified. Checkpoint 15's code is
+complete and builds; its GPU tests and measurements still need one run of
+`tools\checkpoint15\run_rtx_checks.ps1` on a ray-query GPU (see
+[performance](docs/PERFORMANCE.md#verification-run)). `winding_lab` initializes Vulkan, checks all GPUs,
 selects a suitable device, creates a logical device and compute queue, reports
 capabilities, and shuts down. Debug builds enable Khronos validation and
 synchronization validation by default. With `--case`, it also loads and validates
