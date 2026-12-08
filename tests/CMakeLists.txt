@@ -2,6 +2,10 @@ add_executable(device_selection_tests device_selection_tests.cpp)
 target_link_libraries(device_selection_tests PRIVATE winding_vulkan)
 add_test(NAME device_selection COMMAND device_selection_tests)
 
+add_executable(memory_tracker_tests memory_tracker_tests.cpp)
+target_link_libraries(memory_tracker_tests PRIVATE winding_vulkan)
+add_test(NAME memory_tracker COMMAND memory_tracker_tests)
+
 add_executable(testcase_input_tests testcase_input_tests.cpp)
 target_link_libraries(testcase_input_tests PRIVATE winding_inputs)
 target_include_directories(testcase_input_tests SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
@@ -29,10 +33,23 @@ target_link_libraries(comparison_view_tests PRIVATE winding_visualization)
 add_test(NAME comparison_view COMMAND comparison_view_tests)
 add_test(NAME comparison_cli COMMAND "${CMAKE_COMMAND}" "-DWINDING_LAB=$<TARGET_FILE:winding_lab>"
     "-DCASE_PATH=${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" -P "${CMAKE_CURRENT_SOURCE_DIR}/comparison_cli.cmake")
+add_test(NAME benchmark_cli COMMAND "${CMAKE_COMMAND}" "-DWINDING_LAB=$<TARGET_FILE:winding_lab>"
+    "-DCASE_PATH=${PROJECT_SOURCE_DIR}/testcases/02-edge-vertex/case.json" -P "${CMAKE_CURRENT_SOURCE_DIR}/benchmark_cli.cmake")
 
 # Explicitly opt in: these exercise the real shader, driver, synchronization,
 # readback, and bounds guards and require the project's Vulkan device features.
 if(WINDING_ENABLE_GPU_TESTS)
+    add_executable(benchmark_gpu_tests benchmark_gpu_tests.cpp)
+    target_link_libraries(benchmark_gpu_tests PRIVATE winding_evaluation)
+    target_include_directories(benchmark_gpu_tests SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
+    add_dependencies(benchmark_gpu_tests winding_brute_force_fp32_shader winding_ray_retry_shader)
+    add_test(NAME benchmark_gpu COMMAND benchmark_gpu_tests "${PROJECT_BINARY_DIR}/shaders" "${CMAKE_CURRENT_BINARY_DIR}/benchmark/$<CONFIG>")
+    set_tests_properties(benchmark_gpu PROPERTIES LABELS gpu TIMEOUT 120)
+    add_executable(resource_reuse_gpu_tests resource_reuse_gpu_tests.cpp)
+    target_link_libraries(resource_reuse_gpu_tests PRIVATE winding_algorithms)
+    add_dependencies(resource_reuse_gpu_tests winding_brute_force_fp32_shader winding_paper_base_shader winding_paper_robust_shader winding_ray_retry_shader)
+    add_test(NAME resource_reuse_gpu COMMAND resource_reuse_gpu_tests "${PROJECT_BINARY_DIR}/shaders")
+    set_tests_properties(resource_reuse_gpu PROPERTIES LABELS gpu TIMEOUT 120)
     add_test(NAME evaluation_cli COMMAND "${CMAKE_COMMAND}" "-DWINDING_LAB=$<TARGET_FILE:winding_lab>"
         "-DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/evaluation-cli/$<CONFIG>" -P "${CMAKE_CURRENT_SOURCE_DIR}/evaluation_cli.cmake")
     set_tests_properties(evaluation_cli PROPERTIES LABELS gpu TIMEOUT 180)
@@ -173,6 +190,7 @@ if(WINDING_ENABLE_GPU_TESTS)
         set_tests_properties(interactive_case PROPERTIES LABELS gpu TIMEOUT 60)
         add_executable(heatmap_window_tests heatmap_window_tests.cpp)
         target_link_libraries(heatmap_window_tests PRIVATE winding_visualization)
+        target_include_directories(heatmap_window_tests SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
         add_dependencies(heatmap_window_tests winding_heatmap_shader)
         add_test(NAME heatmap_window COMMAND heatmap_window_tests "${WINDING_HEATMAP_SPV}"
             "${CMAKE_CURRENT_BINARY_DIR}/heatmap-captures/$<CONFIG>")

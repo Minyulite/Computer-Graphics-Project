@@ -26,9 +26,9 @@ set(WINDING_GRADIENT_SPV "${gradient_spv}" PARENT_SCOPE)
 set(heatmap_spv "${CMAKE_CURRENT_BINARY_DIR}/heatmap.comp.spv")
 add_custom_command(
     OUTPUT "${heatmap_spv}"
-    COMMAND Vulkan::glslc --target-env=vulkan1.3 -Werror
+    COMMAND Vulkan::glslc --target-env=vulkan1.3 -Werror "-I${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/visualization/heatmap.comp" -o "${heatmap_spv}"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/visualization/heatmap.comp"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/visualization/heatmap.comp" "${CMAKE_CURRENT_SOURCE_DIR}/common/view_font.glsl"
     VERBATIM
 )
 add_custom_target(winding_heatmap_shader DEPENDS "${heatmap_spv}")

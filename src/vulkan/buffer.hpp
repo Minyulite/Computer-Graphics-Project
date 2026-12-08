@@ -11,7 +11,7 @@ namespace winding {
 class Buffer {
 public:
     Buffer(const VulkanContext& context, VkDeviceSize bytes, VkBufferUsageFlags usage,
-           VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred = 0);
+           VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred = 0,MemoryKind kind=MemoryKind::working);
     ~Buffer();
     Buffer(const Buffer&) = delete;
     Buffer& operator=(const Buffer&) = delete;
@@ -34,6 +34,9 @@ private:
     VkMemoryPropertyFlags properties_ = 0;
     VkBufferUsageFlags usage_ = 0;
     void* mapped_ = nullptr;
+    MemoryTracker* tracker_=nullptr;
+    MemoryKind kind_=MemoryKind::working;
+    VkDeviceSize allocated_=0;
 };
 
 } // namespace winding

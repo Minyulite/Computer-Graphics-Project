@@ -4,6 +4,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <nlohmann/json.hpp>
 
 namespace {
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
@@ -75,6 +76,17 @@ int main(int argc, char** argv) {
         single.pixel(480,270,teal); single.pixel(50,270,background);
         const auto tiny = winding::heatmap_parameters(data, {1,1});
         require(tiny.plot_width == 1 && tiny.plot_height == 1, "Tiny window layout is invalid.");
+        data.ready=false;
+        require(winding::heatmap_parameters(data,{960,540}).primary_fp64==0x80000001U,"Loading metadata lost the numerical method label.");
+        data.values={std::numeric_limits<float>::quiet_NaN()};
+        window.capture=directory/"loading.ppm"; window.profile=directory/"loading.profile.json";
+        winding::run_heatmap_window(options,messages,argv[1],window,[&](const auto&) { return data; });
+        const Image loading(*window.capture);
+        loading.pixel(310,200,{41,46,56},2);
+        std::ifstream profile_file(*window.profile); const auto profile=nlohmann::json::parse(profile_file);
+        require(profile.at("frames")==2 && profile.at("timed_frames")==2 && profile.at("capture_readback_enabled").get<bool>(),"Frame profile did not time all submitted frames.");
+        require(profile.at("display_compute_mean_ms").get<double>()>0 && profile.at("tracked_device_local_peak_bytes").get<std::uint64_t>()>0 &&
+            profile.at("estimated_current_swapchain_image_bytes").get<std::uint64_t>()>0,"Frame profile omitted GPU time or memory.");
         data.resolution[0] = 0;
         rejects([&] { winding::validate_heatmap(data); });
         data.resolution = {2,2};

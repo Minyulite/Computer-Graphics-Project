@@ -178,9 +178,10 @@ excludes the separately reported cached setup.
 Result and patch scratch buffers are bounded by the active query batch and
 reused. Result/scratch guards are verified after each batch, including partial
 batches. Input queries are uploaded once per job. The CPU retains the complete
-returned diagnostic vectors. Metadata/AS/geometry and rendering allocations
-still require complete accounting in the final harness. No 1080p frame-time,
-memory-budget, or speedup target is certified by this checkpoint.
+returned diagnostic vectors. Checkpoint 15 additionally caches these buffers
+across jobs, groups submissions, skips absent fallback work and tracks owned
+Vulkan allocation peaks. See [performance](PERFORMANCE.md) for current measurements,
+memory-accounting scope and target limitations.
 
 Completely omitted closed-mesh intersections can still provide no warning to
 this Vulkan port. Boundary discovery helps open singularities but does not

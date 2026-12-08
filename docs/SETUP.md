@@ -41,6 +41,9 @@ distance exclusions, numerical gates and CSV/JSON reports. See
 [accuracy evaluation instructions](EVALUATION.md).
 Checkpoint 14 adds `--viewer` for the 3D mesh/plane, linked slice slider, paired
 research methods and absolute difference. See [viewer instructions](COMPARISON_VIEWER.md).
+Checkpoint 15 adds persistent evaluation buffers, batched submissions,
+`--benchmark` for warm timing/isolated memory, and `--profile` for window costs.
+See [performance instructions](PERFORMANCE.md). The standard build paths are unchanged.
 
 ## Build and run on Windows
 

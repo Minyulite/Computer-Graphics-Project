@@ -19,6 +19,7 @@ struct HeatmapData {
     bool paper_base = false;
     bool paper_robust = false;
     bool ray_retry = false;
+    bool ready=true; // Uncomputed placeholders have a separate loading display.
     std::shared_ptr<const ComparisonGeometry> geometry; // Enables 3D + two methods + absolute difference.
     std::array<std::uint32_t,2> methods{0,1}; // 0 brute force, 1 robust, 2 retry, 3 uncorrected base.
     float error_max=1e-4f;
@@ -46,6 +47,9 @@ struct InteractiveHeatmap {
     HeatmapData initial;
     double minimum = 0, maximum = 0;
     bool exercise_slider = false;
+    // Called after the loading frame. Returned resources live inside the
+    // window, including across cancellations, and are released before context.
+    std::function<std::shared_ptr<void>(const VulkanContext&)> prepare_resources;
     std::function<HeatmapData(const VulkanContext&, double, const std::function<bool()>&)> evaluate;
     std::function<void(double)> on_display;
 };
@@ -53,6 +57,9 @@ struct InteractiveHeatmapResult {
     std::uint32_t completed = 0, cancelled = 0;
     std::uint32_t camera_changes = 0;
     double displayed_offset = 0;
+    double first_field_ms=0,display_compute_ms=0,frame_gpu_ms=0,frame_submission_wall_ms=0;
+    std::vector<double> update_wall_ms;
+    MemorySnapshot memory;
 };
 InteractiveHeatmapResult run_interactive_heatmap_window(ContextOptions options, ValidationMessages& messages,
     const std::filesystem::path& shader, const GradientOptions& window, const InteractiveHeatmap& live);

@@ -19,6 +19,7 @@ WindingMethod method(const std::string& name) {
 }
 std::uint32_t label(WindingMethod m) { return m==WindingMethod::brute_force ? 0 : m==WindingMethod::paper_robust ? 1 : m==WindingMethod::ray_retry ? 2 : 3; }
 struct Evaluators {
+    std::unique_ptr<BruteForceEvaluator> brute;
     std::unique_ptr<PaperEvaluator> base;
     std::unique_ptr<PaperRobustEvaluator> robust;
     std::unique_ptr<RayRetryEvaluator> retry;
@@ -48,6 +49,16 @@ void run_comparison_viewer(ContextOptions options,ValidationMessages& messages,c
     initial.values.assign(std::size_t(count)*3,std::numeric_limits<float>::quiet_NaN());
     validate_heatmap(initial);
     std::weak_ptr<Evaluators> cache;
+    live.prepare_resources=[&](const VulkanContext& context)->std::shared_ptr<void> {
+        auto owner=std::make_shared<Evaluators>();
+        for (auto m:methods) {
+            if (m==WindingMethod::brute_force) owner->brute=std::make_unique<BruteForceEvaluator>(context,mesh,shaders/"brute_force_fp32.comp.spv");
+            if (m==WindingMethod::paper_base) owner->base=std::make_unique<PaperEvaluator>(context,mesh,shaders/"paper_base.comp.spv");
+            if (m==WindingMethod::paper_robust) owner->robust=std::make_unique<PaperRobustEvaluator>(context,mesh,shaders/"paper_robust.comp.spv");
+            if (m==WindingMethod::ray_retry) owner->retry=std::make_unique<RayRetryEvaluator>(context,mesh,shaders/"ray_retry.comp.spv");
+        }
+        cache=owner; return owner;
+    };
     std::optional<std::array<WindingRunResult,2>> candidate,displayed;
     live.evaluate=[&](const VulkanContext& context,double offset,const std::function<bool()>& pump) {
         auto owner=cache.lock();
@@ -58,6 +69,10 @@ void run_comparison_viewer(ContextOptions options,ValidationMessages& messages,c
             if (!pump()) throw BruteForceCancelled();
             auto run=calculation; run.method=methods[i]; run.slice=true; run.precision=Precision::fp32;
             run.compare_fp64=false; run.output.reset(); run.quiet=true; run.keep_going=pump;
+            if (run.method==WindingMethod::brute_force) {
+                if (!owner->brute) owner->brute=std::make_unique<BruteForceEvaluator>(context,mesh,shaders/"brute_force_fp32.comp.spv");
+                run.brute_evaluator=owner->brute.get();
+            }
             if (run.method==WindingMethod::paper_base) {
                 if (!owner->base) owner->base=std::make_unique<PaperEvaluator>(context,mesh,shaders/"paper_base.comp.spv");
                 run.paper_evaluator=owner->base.get();

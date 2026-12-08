@@ -46,8 +46,11 @@ three methods. Non-finite BASE queries and their differences remain magenta.
 The initial view is the manifest's original slice. Resolution changes preserve
 its physical extent. Start with small grids: paired evaluation includes two
 complete computations, and the brute-force method visits every triangle.
-This checkpoint adds the viewer; submission/performance optimization is the
-next checkpoint. It does not establish a full-resolution frame-time target.
+Checkpoint 15 adds persistent workspaces and batched submissions. Uncomputed
+panes show a gray **LOADING** checkerboard; computed invalid values remain
+magenta. Add `--profile results/viewer.json` to export update/display timing and
+tracked allocations when closing the window. See [performance](PERFORMANCE.md)
+for timing scope and full-resolution limits.
 
 ## Panels and controls
 

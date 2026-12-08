@@ -185,8 +185,9 @@ WindingRunResult run_winding(const VulkanContext& context, const TestCase& testc
         output<<"Paper-base diagnostic samples: "<<warnings<<" with near-edge ray warnings, "<<invalid<<" with invalid/truncated/surface flags.\n"
               <<"Local correction is disabled in paper_base; use paper_robust to apply it. Warning values remain raw.\n";
     } else {
-        output<<"Batch limits: 256 queries x 1024 faces; each query still sums every face.\n";
-        primary=brute_force(context,mesh,queries,shader(shader_directory,options.precision),compute_options);
+        output<<"Batch limits: "<<compute_options.query_batch<<" queries x "<<compute_options.face_batch<<" faces; each query still sums every face.\n";
+        primary=options.brute_evaluator ? options.brute_evaluator->evaluate(queries,compute_options) :
+            brute_force(context,mesh,queries,shader(shader_directory,options.precision),compute_options);
     }
     report(primary, options.precision, output,retry ? "ray_retry" : robust ? "paper_robust" : paper ? "paper_base (uncorrected)" : "brute force");
     bool samples_passed = true;

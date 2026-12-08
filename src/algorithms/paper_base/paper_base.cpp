@@ -3,6 +3,8 @@
 #include "vulkan/check.hpp"
 #include "vulkan/shader.hpp"
 #include "vulkan/submission.hpp"
+#include "vulkan/query_workspace.hpp"
+#include "vulkan/dispatch_batch.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -35,6 +37,7 @@ struct PaperEvaluator::Impl {
     VkDescriptorPool descriptors{};
     VkPipelineLayout layout{};
     VkPipeline pipeline{};
+    std::unique_ptr<QueryWorkspace> workspace;
     Impl(const VulkanContext& c,const Mesh& mesh) : context(c),boundary(oriented_boundary(mesh)),scene(c,mesh) {
         statistics.scene=scene.statistics(); statistics.oriented_edges=boundary.oriented_edges;
         statistics.edge_records=boundary.edges.size(); statistics.boundary_ms=boundary.wall_ms;
@@ -47,6 +50,7 @@ struct PaperEvaluator::Impl {
         radius=std::hypot(maximum[0]-minimum[0],maximum[1]-minimum[1],maximum[2]-minimum[2])*.5;
     }
     ~Impl() {
+        workspace.reset();
         const auto device=context.device();
         if (pipeline) vkDestroyPipeline(device,pipeline,nullptr);
         if (layout) vkDestroyPipelineLayout(device,layout,nullptr);
@@ -115,7 +119,8 @@ PaperResult PaperEvaluator::evaluate(std::span<const Vec3> queries,const PaperOp
     checkpoint();
     if (queries.empty() || queries.size()>UINT32_MAX || !options.query_batch || options.query_batch>4096 || !options.edge_batch ||
         options.edge_batch>262144 || !options.candidate_limit || options.candidate_limit>262144 ||
-        !std::isfinite(options.barycentric_epsilon) || options.barycentric_epsilon<0 || options.barycentric_epsilon>1.0f/3)
+        !std::isfinite(options.barycentric_epsilon) || options.barycentric_epsilon<0 || options.barycentric_epsilon>1.0f/3 ||
+        !options.dispatches_per_submit || options.dispatches_per_submit>256)
         throw std::runtime_error("Invalid paper-base query count, batch, candidate limit, or epsilon.");
     const auto& context=impl_->context;
     const auto device=context.device();
@@ -129,7 +134,7 @@ PaperResult PaperEvaluator::evaluate(std::span<const Vec3> queries,const PaperOp
     const double length=std::hypot(direction[0],direction[1],direction[2]);
     if (!length) throw std::runtime_error("Paper-base ray direction becomes zero in FP32.");
     const auto batch=std::min({options.query_batch,262144/options.edge_batch,
-        262144/std::min(impl_->statistics.scene.triangles,options.candidate_limit)});
+        16777216/std::min(impl_->statistics.scene.triangles,options.candidate_limit),std::uint32_t(queries.size())});
     if (properties.limits.maxComputeWorkGroupInvocations<64 || properties.limits.maxComputeWorkGroupSize[0]<64 ||
         (batch+63)/64>properties.limits.maxComputeWorkGroupCount[0]) throw std::runtime_error("Paper-base workgroups exceed device limits.");
     std::vector<GpuPoint> points; points.reserve(queries.size());
@@ -145,10 +150,10 @@ PaperResult PaperEvaluator::evaluate(std::span<const Vec3> queries,const PaperOp
         throw std::runtime_error("Paper-base ray range is not representable in FP32.");
     const auto ray_max=static_cast<float>(reach);
     checkpoint();
-    Buffer gpu_queries(context,input_bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    Buffer gpu_output(context,output_bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    Buffer upload(context,input_bytes,VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    Buffer download(context,output_bytes,VK_BUFFER_USAGE_TRANSFER_DST_BIT,VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    const bool reused=impl_->workspace && impl_->workspace->matches(input_bytes,output_bytes);
+    if (!reused) { impl_->workspace.reset(); impl_->workspace=std::make_unique<QueryWorkspace>(context,input_bytes,output_bytes); }
+    auto& ws=*impl_->workspace;
+    auto& gpu_queries=ws.gpu_queries; auto& gpu_output=ws.gpu_output; auto& upload=ws.upload; auto& download=ws.download;
     upload.write_bytes(std::as_bytes(std::span(points)));
     // Previous evaluations have completed their submissions before returning.
     check_result(vkResetDescriptorPool(device,impl_->descriptors,0),"vkResetDescriptorPool(paper base)");
@@ -170,8 +175,10 @@ PaperResult PaperEvaluator::evaluate(std::span<const Vec3> queries,const PaperOp
         if (i) w.pBufferInfo=&buffers[i-1]; else w.pNext=&acceleration;
     }
     vkUpdateDescriptorSets(device,5,writes.data(),0,nullptr);
-    Submission submission(context);
+    auto& submission=ws.submission; const auto initial_submissions=submission.count();
+    DispatchBatch work(submission,options.dispatches_per_submit);
     PaperResult result;
+    result.field.workspace_reused=reused;
     auto commands=submission.begin();
     const VkBufferCopy input_copy{0,0,input_bytes};
     vkCmdCopyBuffer(commands,upload.handle(),gpu_queries.handle(),1,&input_copy);
@@ -188,21 +195,22 @@ PaperResult PaperEvaluator::evaluate(std::span<const Vec3> queries,const PaperOp
         do {
             checkpoint();
             const auto edge_count=std::min(options.edge_batch,edges-edge_base);
-            commands=submission.begin();
-            memory_barrier(commands,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
+            work.record(0,[&](VkCommandBuffer cmd) {
+            memory_barrier(cmd,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
-            vkCmdBindPipeline(commands,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->pipeline);
-            vkCmdBindDescriptorSets(commands,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->layout,0,1,&descriptor,0,nullptr);
+            vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->pipeline);
+            vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->layout,0,1,&descriptor,0,nullptr);
             const Parameters p{{static_cast<float>(direction[0]),static_cast<float>(direction[1]),static_cast<float>(direction[2]),0},
                 static_cast<std::uint32_t>(base),count,edge_base,edge_count,edges,options.candidate_limit,ray_max,options.barycentric_epsilon};
-            vkCmdPushConstants(commands,impl_->layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(p),&p);
-            vkCmdDispatch(commands,(count+63)/64,1,1);
-            result.field.compute_ms+=submission.finish(); ++result.field.dispatches;
+            vkCmdPushConstants(cmd,impl_->layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(p),&p);
+            vkCmdDispatch(cmd,(count+63)/64,1,1);
+            });
             edge_base+=edge_count;
         } while (edge_base<edges);
         base+=count;
     }
     checkpoint();
+    work.flush();
     commands=submission.begin();
     memory_barrier(commands,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
         VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_READ_BIT);
@@ -222,7 +230,8 @@ PaperResult PaperEvaluator::evaluate(std::span<const Vec3> queries,const PaperOp
             throw std::runtime_error("Invalid paper-base diagnostic readback.");
         result.field.values.push_back(sample.value);
     }
-    result.field.wall_ms=elapsed(start);
+    result.field.compute_ms=work.compute_ms; result.field.dispatches=work.dispatches;
+    result.field.submissions=submission.count()-initial_submissions; result.field.wall_ms=elapsed(start);
     return result;
 }
 } // namespace winding

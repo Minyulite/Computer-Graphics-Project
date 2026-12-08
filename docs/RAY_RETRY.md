@@ -175,12 +175,13 @@ the CPU keeps the complete returned diagnostics. No face-incidence/patch scratch
 is allocated for this variant.
 
 GPU phase timestamps include traces/guards, cone work, decisions and conditional
-direct fallback passes. Scheduled passes for already-completed queries still
-have dispatch overhead; counters only count rays actually executed. Job wall
-time includes resource creation, CPU packing, submissions, fence waits and
-readback; cached setup is separate. These conservative submission limits support
-verification/cancellation and are not a final benchmark design. No 1080p/16.6 ms,
-256 MiB overhead or speedup claim is established here.
+direct fallback passes. Checkpoint 15 stops scheduling subsequent attempts when
+GPU flags show the entire active batch is resolved, and skips absent fallback
+work. Individual accepted lanes still share dispatch overhead with unresolved
+lanes. Counters only count rays actually executed. Job wall time includes CPU
+packing, submissions, fence waits and readback; workspaces persist across calls
+of matching sizes. Cached setup is separate. See [performance](PERFORMANCE.md)
+for warm timing, allocation scope and the full-resolution assessment.
 
 Verified on 2026-12-07 on the RTX 3050 Ti Laptop GPU, MSVC 19.42 and Vulkan SDK
 1.4.357: standard Debug and Release builds and all 35 enabled CTests passed with

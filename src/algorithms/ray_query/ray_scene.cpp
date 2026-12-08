@@ -36,7 +36,7 @@ struct AccelerationStorage {
     VkAccelerationStructureKHR handle{};
     AccelerationStorage(const VulkanContext& context, const AccelerationFunctions& f, VkDeviceSize bytes, VkAccelerationStructureTypeKHR type)
         : device(context.device()), functions(f), storage(context,bytes,
-            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
+            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,0,MemoryKind::acceleration) {
         VkAccelerationStructureCreateInfoKHR info{};
         info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
         info.buffer = storage.handle(); info.size = bytes; info.type = type;
@@ -93,7 +93,7 @@ struct RayScene::Impl {
     std::unique_ptr<AccelerationStorage> blas, top;
     explicit Impl(const VulkanContext& c) : context(c), functions(c.device()) {}
 
-    void build(const Mesh& mesh) {
+    void build(const Mesh& mesh,MemoryKind kind) {
         const auto start = std::chrono::steady_clock::now();
         if (mesh.vertices.empty() || mesh.triangles.empty() || mesh.vertices.size()>UINT32_MAX || mesh.triangles.size()>UINT32_MAX)
             throw std::runtime_error("Ray scene needs nonempty geometry with 32-bit indices.");
@@ -119,8 +119,8 @@ struct RayScene::Impl {
         const VkDeviceSize vertex_bytes = vertices.size()*sizeof(Float4), index_bytes = mesh.triangles.size()*sizeof(Triangle);
         constexpr VkBufferUsageFlags input_usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
                                                    VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
-        geometry_vertices=std::make_unique<Buffer>(context,vertex_bytes,input_usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        geometry_indices=std::make_unique<Buffer>(context,index_bytes,input_usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        geometry_vertices=std::make_unique<Buffer>(context,vertex_bytes,input_usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,0,kind);
+        geometry_indices=std::make_unique<Buffer>(context,index_bytes,input_usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,0,kind);
         auto& gpu_vertices=*geometry_vertices; auto& gpu_indices=*geometry_indices;
         statistics.geometry_bytes=vertex_bytes+index_bytes;
         Buffer gpu_instance(context,sizeof(VkAccelerationStructureInstanceKHR),input_usage,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -209,7 +209,7 @@ struct RayScene::Impl {
     }
 };
 
-RayScene::RayScene(const VulkanContext& context, const Mesh& mesh) : impl_(std::make_unique<Impl>(context)) { impl_->build(mesh); }
+RayScene::RayScene(const VulkanContext& context, const Mesh& mesh,MemoryKind kind) : impl_(std::make_unique<Impl>(context)) { impl_->build(mesh,kind); }
 RayScene::~RayScene() = default;
 const RaySceneStatistics& RayScene::statistics() const { return impl_->statistics; }
 VkAccelerationStructureKHR RayScene::tlas() const { return impl_->top->handle; }

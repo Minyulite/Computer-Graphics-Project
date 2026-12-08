@@ -8,8 +8,8 @@
 namespace winding {
 
 Buffer::Buffer(const VulkanContext& context, VkDeviceSize bytes, VkBufferUsageFlags usage,
-               VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred)
-    : device_(context.device()), bytes_(bytes), usage_(usage) {
+               VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred,MemoryKind kind)
+    : device_(context.device()), bytes_(bytes), usage_(usage),tracker_(&context.memory()),kind_(kind) {
     if (bytes == 0) throw std::runtime_error("Cannot allocate an empty Vulkan buffer.");
     try {
         VkBufferCreateInfo create{};
@@ -42,6 +42,7 @@ Buffer::Buffer(const VulkanContext& context, VkDeviceSize bytes, VkBufferUsageFl
         address_flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
         if (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) allocation.pNext = &address_flags;
         check_result(vkAllocateMemory(device_, &allocation, nullptr, &memory_), "vkAllocateMemory");
+        allocated_=requirements.size; tracker_->allocate(allocated_,(properties_&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)!=0,kind_);
         check_result(vkBindBufferMemory(device_, buffer_, memory_, 0), "vkBindBufferMemory");
     } catch (...) {
         cleanup();
@@ -93,7 +94,10 @@ const void* Buffer::map_for_read() {
 void Buffer::cleanup() noexcept {
     if (mapped_) { vkUnmapMemory(device_, memory_); mapped_ = nullptr; }
     if (buffer_) { vkDestroyBuffer(device_, buffer_, nullptr); buffer_ = VK_NULL_HANDLE; }
-    if (memory_) { vkFreeMemory(device_, memory_, nullptr); memory_ = VK_NULL_HANDLE; }
+    if (memory_) {
+        vkFreeMemory(device_, memory_, nullptr); memory_ = VK_NULL_HANDLE;
+        tracker_->release(allocated_,(properties_&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)!=0,kind_); allocated_=0;
+    }
 }
 
 } // namespace winding

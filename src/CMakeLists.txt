@@ -4,6 +4,7 @@ add_library(winding_vulkan STATIC
     vulkan/buffer.cpp
     vulkan/compute_check.cpp
     vulkan/submission.cpp
+    vulkan/memory_tracker.cpp
 )
 target_include_directories(winding_vulkan PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(winding_vulkan PUBLIC Vulkan::Vulkan)
@@ -15,12 +16,13 @@ target_include_directories(winding_inputs SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/
 add_library(winding_algorithms STATIC algorithms/brute_force/brute_force.cpp algorithms/ray_query/ray_scene.cpp algorithms/paper_base/paper_base.cpp algorithms/paper_robust/paper_robust.cpp algorithms/ray_retry/ray_retry.cpp algorithms/surface_distance/surface_distance.cpp)
 target_link_libraries(winding_algorithms PUBLIC winding_vulkan winding_inputs)
 
-add_library(winding_evaluation STATIC evaluation/metrics.cpp evaluation/evaluate.cpp)
+add_library(winding_evaluation STATIC evaluation/metrics.cpp evaluation/evaluate.cpp evaluation/benchmark.cpp)
 target_link_libraries(winding_evaluation PUBLIC winding_algorithms)
 target_include_directories(winding_evaluation SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
 
 add_library(winding_visualization STATIC visualization/gradient_window.cpp visualization/heatmap_window.cpp visualization/comparison_view.cpp)
 target_link_libraries(winding_visualization PUBLIC winding_vulkan winding_algorithms)
+target_include_directories(winding_visualization SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
 if(WIN32)
     target_link_libraries(winding_visualization PRIVATE user32)
 endif()

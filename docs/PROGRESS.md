@@ -1,6 +1,6 @@
 # Project handoff
 
-Updated 2026-12-08 after checkpoint 14. Inspect Git status/history before resuming.
+Updated 2026-12-08 during checkpoint 15. Inspect Git status/history before resuming.
 
 ## Git and user preferences
 
@@ -30,9 +30,42 @@ Updated 2026-12-08 after checkpoint 14. Inspect Git status/history before resumi
   approved this exact title; source, tests and documentation are committed
   together. Inspect Git history for the hash. Do not request approval again
   for checkpoints 9-14; future commit titles still require approval.
-- Follow-up: `feat: allow uncorrected winding comparisons` is committed with
+- Follow-up: `5cebab0`, `feat: allow uncorrected winding comparisons` is committed with
   the user's approved exact title. Inspect history for the hash. Do not amend
   the already delivered checkpoint 14 or request this title's approval again.
+- Checkpoint 15 is in progress, uncommitted and not yet ready for approval.
+  The user explicitly requested continuing and committing. Finish work/checks,
+  then request approval of checkpoint 15's exact title before committing.
+
+## Checkpoint 15 work in progress
+
+- Saved pre-change Release/no-validation 64 x 36 outputs/logs under ignored
+  `results/checkpoint15-before/`. Closed robust/retry/brute compute ms:
+  18.617/2.353/38.844, wall 75.524/75.044/131.254; dispatches 440/504/72.
+  High-boundary robust/retry/brute compute ms: 5930.742/5352.581/103.433,
+  wall 9691.052/10368.296/203.643; dispatches 21182/31862/171. All finite.
+  These are cold development diagnostics, not final warm research benchmarks.
+- Added MemoryTracker for actual owned VkDeviceMemory sizes by kind and heap,
+  input-mesh exclusion, and resettable peaks. Buffer wired; display images and
+  frame profiler are wired but their latest changes still need build/testing.
+- Submission supports phase markers; DispatchBatch groups up to 64 records.
+  ALL_COMMANDS timestamps use the Vulkan submission-order execution dependency.
+  QueryWorkspace caches inputs/outputs/staging/scratch and survives cancellation.
+- Corrected methods use adaptive edge tiles bounded at 262144 query/edge pairs;
+  requested query batch is 1024, ray/patch budgets 16777216 operations. Retry
+  stops scheduling after GPU acceptance, and both skip absent direct fallbacks.
+  Sparse fallback tile sizes use actual flagged query count. Arithmetic and
+  winding GLSL are unchanged. BF now has a persistent evaluator; its latest
+  default 2048 x 128 tiling has not yet been tested.
+- Early batched/cache versions passed core GPU regressions; the latest UI
+  resource preparation/gray LOADING state passed six affected Debug tests.
+  More recent benchmark/frame-profile/metadata changes remain unbuilt.
+- Added headless --benchmark (alternating warm cached methods, CPU/GPU/wall,
+  isolated allocation pass, JSON), --warmup/--iterations/--dispatch-limit, and
+  window --profile. Still need compile/fixes, meaningful profiler/batch tests,
+  all Debug/Release checks, before/after numerical comparisons, measured warm
+  results/full-resolution assessment, documentation/AI log, final source review,
+  title approval and checkpoint 15 commit. No testcase inputs changed.
 - Separate local source snapshots preserve the earlier states:
   `results/checkpoint10/checkpoint9-source/` (29 files) and
   `results/checkpoint11/checkpoint10-source/` (32 files), each with SHA256

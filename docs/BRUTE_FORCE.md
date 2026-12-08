@@ -77,17 +77,18 @@ The separate `--heatmap` mode and its window options are documented in
    on the CPU in double precision when requested, or use the CSV positions.
 2. Round vertices and queries to FP32, pack them into 16-byte records, upload
    them through staging memory, and initialize output padding with a sentinel.
-3. Dispatch at most **256 queries x 1,024 faces** at a time. Each query has one
+3. Default to **2,048 queries x 128 faces** at a time (checkpoint 15). Each query has one
    invocation, in workgroups of 64. Partial groups check their bounds.
 4. Accumulate solid angles with Kahan compensation. Both the sum and correction
    survive face-tile boundaries; divide by `4*pi` only after the last face.
 5. Copy results to host-visible memory, invalidate it when non-coherent, and
    verify that padding beyond the requested query count was untouched.
 
-Every dispatch has a bounded amount of arithmetic, and the CPU waits on a
-fence between submissions. This keeps the first implementation easy to inspect
-and limits individual submissions, including meshes with many faces. It adds
-submission overhead; this scheduling is not the final optimized baseline.
+Every dispatch has bounded arithmetic. Checkpoint 15 groups up to 64 command
+records per submission and reuses a cached evaluator/workspace in live windows
+and benchmarks. Standalone calls still construct an evaluator once per call.
+The CPU waits between submissions and retains cancellation points. See
+[performance measurement](PERFORMANCE.md) for current scheduling and timings.
 Synchronization2 barriers cover uploads, successive sum updates, and readback.
 
 The solid-angle formula uses normalized query-to-vertex directions:

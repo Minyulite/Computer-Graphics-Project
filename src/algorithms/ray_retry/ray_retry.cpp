@@ -3,6 +3,8 @@
 #include "vulkan/check.hpp"
 #include "vulkan/shader.hpp"
 #include "vulkan/submission.hpp"
+#include "vulkan/query_workspace.hpp"
+#include "vulkan/dispatch_batch.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -36,6 +38,7 @@ struct RayRetryEvaluator::Impl {
     VkDescriptorPool descriptors{};
     VkPipelineLayout layout{};
     VkPipeline pipeline{};
+    std::unique_ptr<QueryWorkspace> workspace;
     Impl(const VulkanContext& c,const Mesh& mesh) : context(c),boundary(oriented_boundary(mesh)),scene(c,mesh) {
         statistics.scene=scene.statistics(); statistics.oriented_edges=boundary.oriented_edges;
         statistics.edge_records=boundary.edges.size(); statistics.boundary_ms=boundary.wall_ms;
@@ -51,6 +54,7 @@ struct RayRetryEvaluator::Impl {
         radius=std::hypot(maximum[0]-minimum[0],maximum[1]-minimum[1],maximum[2]-minimum[2])*.5;
     }
     ~Impl() {
+        workspace.reset();
         const auto device=context.device();
         if (pipeline) vkDestroyPipeline(device,pipeline,nullptr);
         if (layout) vkDestroyPipelineLayout(device,layout,nullptr);
@@ -114,15 +118,15 @@ RetryResult RayRetryEvaluator::evaluate(std::span<const Vec3> queries,const Retr
     checkpoint();
     if (queries.empty() || queries.size()>UINT32_MAX || !options.query_batch || options.query_batch>4096 ||
         !options.edge_batch || options.edge_batch>262144 || !options.candidate_limit || options.candidate_limit>262144 ||
-        options.max_retries>8 || options.max_retries>options.directions.size() ||
+        options.max_retries>8 || options.max_retries>options.directions.size() || !options.dispatches_per_submit || options.dispatches_per_submit>256 ||
         !std::isfinite(options.barycentric_epsilon) || options.barycentric_epsilon<0 || options.barycentric_epsilon>1.f/3 ||
         !std::isfinite(options.proximity_epsilon) || options.proximity_epsilon< -1)
         throw std::runtime_error("Invalid ray-retry counts, budgets, or thresholds (maximum 8 retry directions).");
     const auto& context=impl_->context; const auto device=context.device();
     VkPhysicalDeviceProperties properties{}; vkGetPhysicalDeviceProperties(context.physical_device(),&properties);
     const auto triangles=impl_->statistics.scene.triangles;
-    const auto batch=std::min({options.query_batch,262144/options.edge_batch,262144/std::min(triangles,options.candidate_limit)});
-    const auto face_batch=std::min(16384U,262144/batch);
+    const auto batch=std::min({options.query_batch,16777216/std::min(triangles,options.candidate_limit),std::uint32_t(queries.size())});
+    const auto edge_batch=std::min(options.edge_batch,262144/batch);
     if (properties.limits.maxComputeWorkGroupInvocations<64 || properties.limits.maxComputeWorkGroupSize[0]<64 ||
         (batch+63)/64>properties.limits.maxComputeWorkGroupCount[0]) throw std::runtime_error("Ray-retry workgroups exceed device limits.");
     const VkDeviceSize input_bytes=queries.size()*sizeof(GpuPoint),direction_bytes=(options.max_retries+1)*sizeof(GpuPoint);
@@ -153,11 +157,11 @@ RetryResult RayRetryEvaluator::evaluate(std::span<const Vec3> queries,const Retr
         std::max(impl_->radius,impl_->coordinate_scale)):options.proximity_epsilon;
     if (!std::isfinite(proximity)) throw std::runtime_error("Ray-retry proximity threshold overflow.");
     checkpoint();
-    Buffer gpu_queries(context,input_bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    Buffer gpu_directions(context,direction_bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    Buffer gpu_output(context,output_bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    Buffer upload(context,input_bytes+direction_bytes,VK_BUFFER_USAGE_TRANSFER_SRC_BIT,VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    Buffer download(context,output_bytes,VK_BUFFER_USAGE_TRANSFER_DST_BIT,VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,VK_MEMORY_PROPERTY_HOST_COHERENT_BIT|VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    const bool reused=impl_->workspace && impl_->workspace->matches(input_bytes,output_bytes,0,144);
+    if (!reused) { impl_->workspace.reset(); impl_->workspace=std::make_unique<QueryWorkspace>(context,input_bytes,output_bytes,0,144); }
+    auto& ws=*impl_->workspace;
+    auto& gpu_queries=ws.gpu_queries; auto& gpu_directions=*ws.gpu_directions; auto& gpu_output=ws.gpu_output;
+    auto& upload=ws.upload; auto& download=ws.download;
     upload.write_bytes(std::as_bytes(std::span(points))); upload.write_bytes(std::as_bytes(std::span(schedule)),input_bytes);
     check_result(vkResetDescriptorPool(device,impl_->descriptors,0),"vkResetDescriptorPool(ray retry)");
     VkDescriptorSetAllocateInfo allocate{}; allocate.sType=VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -176,8 +180,10 @@ RetryResult RayRetryEvaluator::evaluate(std::span<const Vec3> queries,const Retr
         if (i) w.pBufferInfo=&buffers[i-1]; else w.pNext=&acceleration;
     }
     vkUpdateDescriptorSets(device,7,writes.data(),0,nullptr);
-    Submission submission(context);
+    auto& submission=ws.submission; const auto initial_submissions=submission.count();
+    DispatchBatch work(submission,options.dispatches_per_submit);
     RetryResult result; result.field.values.reserve(queries.size()); result.diagnostics.reserve(queries.size());
+    result.field.workspace_reused=reused;
     auto commands=submission.begin();
     const VkBufferCopy input_copy{0,0,input_bytes},direction_copy{input_bytes,0,direction_bytes};
     vkCmdCopyBuffer(commands,upload.handle(),gpu_queries.handle(),1,&input_copy);
@@ -189,13 +195,13 @@ RetryResult RayRetryEvaluator::evaluate(std::span<const Vec3> queries,const Retr
     const auto edge_count=static_cast<std::uint32_t>(impl_->boundary.edges.size());
     for (std::size_t base=0;base<queries.size();) {
         const auto count=static_cast<std::uint32_t>(std::min<std::size_t>(batch,queries.size()-base));
-        checkpoint(); commands=submission.begin();
-        vkCmdFillBuffer(commands,gpu_output.handle(),0,VK_WHOLE_SIZE,0xcdcdcdcdU);
-        memory_barrier(commands,VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                       VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_SHADER_WRITE_BIT);
-        result.field.upload_ms+=submission.finish();
+        checkpoint(); work.record(6,[&](VkCommandBuffer cmd) {
+            vkCmdFillBuffer(cmd,gpu_output.handle(),0,VK_WHOLE_SIZE,0xcdcdcdcdU);
+            memory_barrier(cmd,VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_SHADER_WRITE_BIT);
+        },false);
         const auto dispatch=[&](std::uint32_t phase,std::uint32_t attempt,std::uint32_t tile_base=0,std::uint32_t tile_count=0) {
-            checkpoint(); const auto cmd=submission.begin();
+            checkpoint(); work.record(phase,[&](VkCommandBuffer cmd) {
             memory_barrier(cmd,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_SHADER_WRITE_BIT);
             vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,impl_->pipeline);
@@ -204,23 +210,36 @@ RetryResult RayRetryEvaluator::evaluate(std::span<const Vec3> queries,const Retr
                 options.max_retries,options.candidate_limit,options.barycentric_epsilon,proximity};
             vkCmdPushConstants(cmd,impl_->layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(p),&p);
             vkCmdDispatch(cmd,(count+63)/64,1,1);
-            const auto ms=submission.finish(); result.field.compute_ms+=ms; ++result.field.dispatches;
-            if (phase==0) result.trace_ms+=ms; else if (phase==1) result.cone_ms+=ms;
-            else if (phase==2) result.decision_ms+=ms; else result.fallback_ms+=ms;
+            });
         };
+        const auto read_results=[&] {
+            checkpoint(); work.record(7,[&](VkCommandBuffer cmd) {
+                memory_barrier(cmd,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                               VK_ACCESS_2_SHADER_WRITE_BIT|VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_READ_BIT);
+                const VkBufferCopy output_copy{0,0,output_bytes}; vkCmdCopyBuffer(cmd,gpu_output.handle(),download.handle(),1,&output_copy);
+                memory_barrier(cmd,VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_HOST_BIT,VK_ACCESS_2_HOST_READ_BIT);
+            },false);
+            work.flush(); return static_cast<const std::byte*>(download.map_for_read());
+        };
+        const std::byte* bytes=nullptr;
         for (std::uint32_t attempt=0;attempt<=options.max_retries;++attempt) {
             dispatch(0,attempt);
-            for (std::uint32_t first=0;first<edge_count;) { const auto n=std::min(options.edge_batch,edge_count-first); dispatch(1,attempt,first,n); first+=n; }
+            for (std::uint32_t first=0;first<edge_count;) { const auto n=std::min(edge_batch,edge_count-first); dispatch(1,attempt,first,n); first+=n; }
             dispatch(2,attempt);
+            bytes=read_results(); bool pending=false;
+            for (std::uint32_t i=0;i<count;++i) {
+                RetrySample s; std::memcpy(&s,bytes+i*sizeof(s),sizeof(s));
+                if (s.direction_index==UINT32_MAX && !(s.flags&64U)) { pending=true; break; }
+            }
+            if (!pending) break;
         }
-        for (std::uint32_t first=0;first<triangles;) { const auto n=std::min(face_batch,triangles-first); dispatch(3,0,first,n); first+=n; }
-        checkpoint(); commands=submission.begin();
-        memory_barrier(commands,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-                       VK_ACCESS_2_SHADER_WRITE_BIT|VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_READ_BIT);
-        const VkBufferCopy output_copy{0,0,output_bytes}; vkCmdCopyBuffer(commands,gpu_output.handle(),download.handle(),1,&output_copy);
-        memory_barrier(commands,VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_HOST_BIT,VK_ACCESS_2_HOST_READ_BIT);
-        result.field.download_ms+=submission.finish();
-        const auto* bytes=static_cast<const std::byte*>(download.map_for_read());
+        std::uint32_t fallback_count=0;
+        for (std::uint32_t i=0;i<count;++i) { RetrySample s; std::memcpy(&s,bytes+i*sizeof(s),sizeof(s)); if (s.flags&64U) ++fallback_count; }
+        if (fallback_count) {
+            const auto face_batch=std::min(16384U,262144/fallback_count);
+            for (std::uint32_t first=0;first<triangles;) { const auto n=std::min(face_batch,triangles-first); dispatch(3,0,first,n); first+=n; }
+            bytes=read_results();
+        }
         for (VkDeviceSize i=count*sizeof(RetrySample);i<output_bytes;i+=4) {
             std::uint32_t word; std::memcpy(&word,bytes+i,4);
             if (word!=0xcdcdcdcdU) throw std::runtime_error("Ray-retry shader overwrote an output guard.");
@@ -240,6 +259,10 @@ RetryResult RayRetryEvaluator::evaluate(std::span<const Vec3> queries,const Retr
         }
         base+=count;
     }
+    for (unsigned i=0;i<6;++i) result.field.compute_ms+=work.phase_ms[i];
+    result.field.upload_ms+=work.phase_ms[6]; result.field.download_ms=work.phase_ms[7]; result.field.dispatches=work.dispatches;
+    result.field.submissions=submission.count()-initial_submissions;
+    result.trace_ms=work.phase_ms[0]; result.cone_ms=work.phase_ms[1]; result.decision_ms=work.phase_ms[2]; result.fallback_ms=work.phase_ms[3];
     result.field.wall_ms=elapsed(start); return result;
 }
 } // namespace winding

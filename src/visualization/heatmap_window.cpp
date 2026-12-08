@@ -37,6 +37,7 @@ HeatmapParameters heatmap_parameters(const HeatmapData& data, VkExtent2D window)
     HeatmapParameters p{};
     p.width = data.resolution[0]; p.height = data.resolution[1]; p.panes = panes;
     p.primary_fp64 = data.ray_retry ? 4U : data.paper_robust ? 3U : data.paper_base ? 2U : data.primary_fp64 ? 1U : 0U;
+    if (!data.ready) p.primary_fp64|=0x80000000U;
     p.slider_enabled = data.slider ? 1U : 0U;
     p.slider_position = data.slider_position;
     const auto slider = slider_geometry(window);

@@ -37,7 +37,7 @@ struct RaySceneStatistics {
 // outlive this object; callers serialize submissions to its shared queue.
 class RayScene {
 public:
-    RayScene(const VulkanContext& context, const Mesh& mesh);
+    RayScene(const VulkanContext& context, const Mesh& mesh,MemoryKind geometry_kind=MemoryKind::input_mesh);
     ~RayScene();
     RayScene(const RayScene&) = delete;
     RayScene& operator=(const RayScene&) = delete;

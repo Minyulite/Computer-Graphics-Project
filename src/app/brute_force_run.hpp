@@ -10,6 +10,7 @@ namespace winding {
 enum class WindingMethod { brute_force, paper_base, paper_robust, ray_retry };
 struct WindingRunOptions {
     WindingMethod method=WindingMethod::brute_force;
+    BruteForceEvaluator* brute_evaluator=nullptr;
     PaperEvaluator* paper_evaluator=nullptr; // Optional cache for the live view.
     PaperRobustEvaluator* robust_evaluator=nullptr;
     RayRetryEvaluator* retry_evaluator=nullptr;

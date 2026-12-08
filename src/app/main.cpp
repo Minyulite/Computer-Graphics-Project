@@ -6,6 +6,7 @@
 #include "app/comparison_run.hpp"
 #include "app/ray_query_check.hpp"
 #include "evaluation/evaluate.hpp"
+#include "evaluation/benchmark.hpp"
 #include "visualization/gradient_window.hpp"
 #include "visualization/heatmap_window.hpp"
 
@@ -55,10 +56,15 @@ void print_help() {
                  "  --resolution W H Override slice resolution, preserving its physical extent.\n"
                  "  --precision P    fp32 (default) or fp64, using the same FP32-rounded inputs.\n"
                  "  --compare-fp64   Also run an FP64 reference for the FP32 calculation.\n"
-                 "  --output PATH    Export numerical winding values as CSV.\n"
+                 "  --output PATH    Export winding CSV, or benchmark JSON with --benchmark.\n"
                  "  --heatmap        Compute a slice once, then display it in a Windows window.\n"
                  "  --viewer         Live 3D mesh/plane, manifest method pair and absolute-difference heatmap.\n"
-                 "  --methods A B    Override the viewer pair: brute_force, paper_base, paper_robust, ray_retry.\n"
+                 "  --methods A B    Override the viewer/benchmark pair: brute_force, paper_base, paper_robust, ray_retry.\n"
+                 "  --benchmark      Warm cached FP32 methods, alternate order, profile time and isolated memory.\n"
+                 "  --warmup N       Benchmark warmup runs per method, 0..10 (default 1).\n"
+                 "  --iterations N   Benchmark measured runs per method, 1..100 (default 5).\n"
+                 "  --dispatch-limit N  Benchmark command grouping, 1..256 (default 64).\n"
+                 "  --profile PATH   Export window GPU/display/update latency and allocation statistics as JSON.\n"
                  "  --error-max X    Fixed positive difference scale for --viewer (default 0.0001).\n"
                  "  --interactive    Add a live FP32 slice-position slider to --heatmap.\n"
                  "  --slider-test    Exercise a live heatmap/viewer, stale cancellation and camera; requires --frames >= 8.\n"
@@ -108,6 +114,8 @@ int main(int argc, char** argv) {
         bool brute_force = false, precision_specified = false, heatmap = false;
         bool interactive = false, slider_test = false, viewer=false,error_specified=false;
         float error_max=1e-4f;
+        bool benchmark=false,benchmark_options=false;
+        winding::BenchmarkOptions benchmark_run;
         std::optional<std::array<std::string,2>> viewer_methods;
         bool ray_query_check = false, evaluation=false, evaluation_passed=true;
         bool paper_base=false, paper_robust=false, ray_retry=false, method_specified=false;
@@ -124,6 +132,23 @@ int main(int argc, char** argv) {
             if (argument == "--brute-force") { brute_force = true; continue; }
             if (argument == "--heatmap") { heatmap = true; continue; }
             if (argument == "--viewer") { viewer=true; continue; }
+            if (argument == "--benchmark") { benchmark=true; continue; }
+            if (argument == "--warmup" || argument=="--iterations" || argument=="--dispatch-limit") {
+                if (++i==argc) throw std::runtime_error("Benchmark count option requires an integer.");
+                std::uint32_t n=0; const std::string_view value(argv[i]);
+                const auto [end,error]=std::from_chars(value.data(),value.data()+value.size(),n);
+                if (error!=std::errc{} || end!=value.data()+value.size() ||
+                    (argument=="--warmup" ? n>10 : argument=="--iterations" ? !n || n>100 : !n || n>256))
+                    throw std::runtime_error("Invalid benchmark count or dispatch limit.");
+                if (argument=="--warmup") benchmark_run.warmups=n;
+                else if (argument=="--iterations") benchmark_run.iterations=n;
+                else benchmark_run.dispatches_per_submit=n;
+                benchmark_options=true; continue;
+            }
+            if (argument=="--profile") {
+                if (++i==argc || std::string_view(argv[i]).starts_with("--")) throw std::runtime_error("--profile requires a JSON path.");
+                gradient_options.profile=argv[i]; continue;
+            }
             if (argument == "--methods") {
                 if (viewer_methods) throw std::runtime_error("Specify --methods only once.");
                 std::array<std::string,2> names;
@@ -173,7 +198,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             if (argument == "--output") {
-                if (++i == argc || std::string_view(argv[i]).starts_with("--")) throw std::runtime_error("--output requires a CSV path.");
+                if (++i == argc || std::string_view(argv[i]).starts_with("--")) throw std::runtime_error("--output requires a path.");
                 brute_options.output = argv[i];
                 continue;
             }
@@ -239,10 +264,11 @@ int main(int argc, char** argv) {
             throw std::runtime_error("Unknown argument: " + std::string(argument) + ". Use --help for usage.");
         }
         if (elements && !compute_check) throw std::runtime_error("--elements requires --compute-check.");
-        if (viewer_methods && !viewer) throw std::runtime_error("--methods requires --viewer.");
+        if (viewer_methods && !viewer && !benchmark) throw std::runtime_error("--methods requires --viewer or --benchmark.");
+        if (benchmark_options && !benchmark) throw std::runtime_error("Benchmark settings require --benchmark.");
         if (error_specified && !viewer) throw std::runtime_error("--error-max requires --viewer.");
-        if (viewer && (precision_specified || brute_options.compare_fp64))
-            throw std::runtime_error("--viewer uses the manifest's FP32 method pair; run --evaluate separately for FP64 accuracy.");
+        if ((viewer || benchmark) && (precision_specified || brute_options.compare_fp64))
+            throw std::runtime_error("--viewer/--benchmark use FP32 methods; run --evaluate separately for FP64 accuracy.");
         if (evaluation && (precision_specified || brute_options.compare_fp64))
             throw std::runtime_error("--evaluate fixes both methods to FP32 and the reference to FP64; omit --precision/--compare-fp64.");
         if (method_specified && !heatmap) throw std::runtime_error("--method requires --heatmap; use --paper-base, --paper-robust, or --ray-retry for terminal evaluation.");
@@ -255,19 +281,19 @@ int main(int argc, char** argv) {
         if (interactive && (brute_options.precision != winding::Precision::fp32 || brute_options.compare_fp64)) throw std::runtime_error("Interactive preview uses FP32. Run FP64 comparisons separately with the static heatmap or brute-force modes.");
         if (slider_test && ((!interactive && !viewer) || gradient_options.frames < 8)) throw std::runtime_error("--slider-test requires --interactive or --viewer and --frames of at least 8.");
         const bool terminal_winding=brute_force || paper_base || paper_robust || ray_retry;
-        if (static_cast<int>(gradient) + static_cast<int>(compute_check) + static_cast<int>(terminal_winding) + static_cast<int>(heatmap) + static_cast<int>(ray_query_check) + static_cast<int>(evaluation) + static_cast<int>(viewer)>1 ||
+        if (static_cast<int>(gradient) + static_cast<int>(compute_check) + static_cast<int>(terminal_winding) + static_cast<int>(heatmap) + static_cast<int>(ray_query_check) + static_cast<int>(evaluation) + static_cast<int>(viewer) + static_cast<int>(benchmark)>1 ||
             static_cast<int>(brute_force)+static_cast<int>(paper_base)+static_cast<int>(paper_robust)+static_cast<int>(ray_retry)>1)
-            throw std::runtime_error("Choose one execution mode: --gradient, --compute-check, --brute-force, --paper-base, --paper-robust, --ray-retry, --heatmap, --evaluate, --viewer, or --ray-query-check.");
-        if (!terminal_winding && !heatmap && !evaluation && !viewer && (brute_options.slice || brute_options.resolution || brute_options.compare_fp64 || brute_options.output || precision_specified)) throw std::runtime_error("Winding calculation options require a winding execution mode, --heatmap, --viewer, or --evaluate.");
-        if ((terminal_winding || heatmap || evaluation || viewer) && !case_path) throw std::runtime_error("Winding calculation requires --case PATH.");
-        if (heatmap || viewer) {
-            if (!brute_options.resolution) throw std::runtime_error("--heatmap/--viewer requires an explicit --resolution W H; start with 64 36.");
+            throw std::runtime_error("Choose one execution mode: --gradient, --compute-check, --brute-force, --paper-base, --paper-robust, --ray-retry, --heatmap, --evaluate, --viewer, --benchmark, or --ray-query-check.");
+        if (!terminal_winding && !heatmap && !evaluation && !viewer && !benchmark && (brute_options.slice || brute_options.resolution || brute_options.compare_fp64 || brute_options.output || precision_specified)) throw std::runtime_error("Winding calculation options require a winding execution mode, --heatmap, --viewer, --benchmark, or --evaluate.");
+        if ((terminal_winding || heatmap || evaluation || viewer || benchmark) && !case_path) throw std::runtime_error("Winding calculation requires --case PATH.");
+        if (heatmap || viewer || benchmark) {
+            if (!brute_options.resolution) throw std::runtime_error("--heatmap/--viewer/--benchmark requires an explicit --resolution W H; start with 64 36.");
             brute_options.slice = true;
             if (gradient_options.verify) throw std::runtime_error("--verify-gradient requires --gradient.");
         }
         if (brute_options.resolution && !brute_options.slice) throw std::runtime_error("--resolution requires --slice.");
         if (brute_options.compare_fp64 && brute_options.precision == winding::Precision::fp64) throw std::runtime_error("--compare-fp64 requires --precision fp32 (the default).");
-        if (!gradient && !heatmap && !viewer && (gradient_options.frames || gradient_options.hidden || gradient_options.resize_test || gradient_options.verify || gradient_options.capture)) {
+        if (!gradient && !heatmap && !viewer && (gradient_options.frames || gradient_options.hidden || gradient_options.resize_test || gradient_options.verify || gradient_options.capture || gradient_options.profile)) {
             throw std::runtime_error("Window options require --gradient, --heatmap, or --viewer.");
         }
         if (gradient_options.hidden && !gradient_options.frames) throw std::runtime_error("--hidden requires --frames so the test terminates.");
@@ -304,6 +330,10 @@ int main(int argc, char** argv) {
                 winding::run_compute_check(context, shader, elements.value_or(1025), std::cout);
             }
             if (terminal_winding) (void)winding::run_winding(context, *testcase, *mesh, expected, executable_directory(argv[0]) / "shaders", brute_options, std::cout);
+            if (benchmark) {
+                benchmark_run.resolution=*brute_options.resolution; benchmark_run.methods=viewer_methods; benchmark_run.output=brute_options.output;
+                winding::benchmark_case(context,*testcase,*mesh,executable_directory(argv[0])/"shaders",benchmark_run,std::cout);
+            }
             if (evaluation) {
                 winding::EvaluationOptions run; run.slice=brute_options.slice; run.resolution=brute_options.resolution; run.output=brute_options.output;
                 evaluation_passed=winding::evaluate_case(context,*testcase,*mesh,expected,executable_directory(argv[0])/"shaders",run,std::cout).passed;

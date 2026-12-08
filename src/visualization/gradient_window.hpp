@@ -10,6 +10,7 @@ struct GradientOptions {
     bool resize_test = false;
     bool verify = false;
     std::optional<std::filesystem::path> capture;
+    std::optional<std::filesystem::path> profile;
 };
 
 void run_gradient_window(ContextOptions options, ValidationMessages& messages,

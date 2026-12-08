@@ -34,7 +34,7 @@ AccuracyMetrics accuracy_metrics(std::span<const double> values,std::span<const 
 }
 WorkCounters work_counters(std::span<const double> values,std::span<const DistanceSample> mask,bool filtered,
     std::span<const RobustSample> robust,std::span<const RetrySample> retry) {
-    validate_mask(values.size(),mask);
+    if (!mask.empty() || filtered) validate_mask(values.size(),mask);
     if ((!robust.empty() && robust.size()!=values.size()) || (!retry.empty() && retry.size()!=values.size()) ||
         (!robust.empty() && !retry.empty())) throw std::runtime_error("Invalid evaluation diagnostic counts.");
     WorkCounters r;

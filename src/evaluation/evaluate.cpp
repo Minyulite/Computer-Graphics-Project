@@ -30,7 +30,9 @@ Json counters_json(const WorkCounters& c) {
         {"fallback_queries",c.fallback_queries},{"fallback_fraction",fraction(c.fallback_queries)},{"fallback_faces",c.fallback_faces}};
 }
 template<class T> Json timing_json(const T& t) {
-    return {{"dispatches",t.dispatches},{"upload_ms",t.upload_ms},{"compute_ms",t.compute_ms},{"download_ms",t.download_ms},{"wall_ms",t.wall_ms}};
+    Json j{{"dispatches",t.dispatches},{"upload_ms",t.upload_ms},{"compute_ms",t.compute_ms},{"download_ms",t.download_ms},{"wall_ms",t.wall_ms}};
+    if constexpr(requires { t.submissions; }) { j["submissions"]=t.submissions; j["workspace_reused"]=t.workspace_reused; }
+    return j;
 }
 void print_metrics(std::ostream& output,const char* kind,const AccuracyMetrics& m) {
     output<<"  "<<kind<<": "<<m.selected<<" selected, "<<m.excluded<<" excluded, "<<m.finite_pairs<<" finite pairs";
@@ -107,8 +109,10 @@ void export_result(const VulkanContext& context,const TestCase& testcase,const M
 #else
     summary["build"]="Debug";
 #endif
-    summary["batch_limits"]={{"brute_force_queries",256},{"brute_force_faces",1024},{"distance_queries",64},{"distance_faces",1024},
-        {"ray_queries_requested",64},{"ray_edges",1024},{"ray_candidate_cap",65536},{"robust_patch_capacity",64}};
+    summary["batch_limits"]={{"brute_force_queries",BruteForceOptions{}.query_batch},{"brute_force_faces",BruteForceOptions{}.face_batch},
+        {"distance_queries",64},{"distance_faces",1024},{"ray_queries_requested",PaperOptions{}.query_batch},{"ray_edges",PaperOptions{}.edge_batch},
+        {"ray_candidate_cap",65536},{"robust_patch_capacity",64},{"cone_pairs_per_dispatch",262144},{"ray_patch_work_budget",16777216},
+        {"dispatches_per_submit",PaperOptions{}.dispatches_per_submit}};
     summary["methods"]=Json::array();
     for (const auto& m:result.methods) summary["methods"].push_back({{"method",m.method},{"raw",metric_json(m.raw)},
         {"distance_filtered",metric_json(m.filtered)},{"work_all_queries",counters_json(m.all_work)},

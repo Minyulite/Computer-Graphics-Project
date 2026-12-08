@@ -49,16 +49,29 @@ void run_winding_heatmap(ContextOptions options, ValidationMessages& messages,
     // Only the window's displayed field retains the GPU evaluator. A weak
     // cache here cannot accidentally keep it alive after the context closes.
     std::weak_ptr<PaperEvaluator> cached_paper;
+    std::weak_ptr<BruteForceEvaluator> cached_brute;
     std::weak_ptr<PaperRobustEvaluator> cached_robust;
     std::weak_ptr<RayRetryEvaluator> cached_retry;
+    live.prepare_resources=[&](const VulkanContext& context)->std::shared_ptr<void> {
+        if (calculation.method==WindingMethod::paper_base) { auto p=std::make_shared<PaperEvaluator>(context,mesh,shader_directory/"paper_base.comp.spv"); cached_paper=p; return p; }
+        if (calculation.method==WindingMethod::paper_robust) { auto p=std::make_shared<PaperRobustEvaluator>(context,mesh,shader_directory/"paper_robust.comp.spv"); cached_robust=p; return p; }
+        if (calculation.method==WindingMethod::ray_retry) { auto p=std::make_shared<RayRetryEvaluator>(context,mesh,shader_directory/"ray_retry.comp.spv"); cached_retry=p; return p; }
+        auto p=std::make_shared<BruteForceEvaluator>(context,mesh,shader_directory/"brute_force_fp32.comp.spv"); cached_brute=p; return p;
+    };
     live.evaluate = [&](const VulkanContext& context, double offset, const std::function<bool()>& pump) {
         auto moved = testcase;
         moved.slice = translated_slice(testcase.slice, motion.normal, offset);
         auto computation = calculation;
         std::shared_ptr<PaperEvaluator> evaluator;
+        std::shared_ptr<BruteForceEvaluator> brute_evaluator;
         std::shared_ptr<PaperRobustEvaluator> robust_evaluator;
         std::shared_ptr<RayRetryEvaluator> retry_evaluator;
         computation.quiet = true; computation.output.reset(); computation.keep_going = pump;
+        if (computation.method==WindingMethod::brute_force) {
+            brute_evaluator=cached_brute.lock();
+            if (!brute_evaluator) { brute_evaluator=std::make_shared<BruteForceEvaluator>(context,mesh,shader_directory/"brute_force_fp32.comp.spv"); cached_brute=brute_evaluator; }
+            computation.brute_evaluator=brute_evaluator.get();
+        }
         if (computation.method==WindingMethod::paper_base) {
             evaluator=cached_paper.lock();
             if (!evaluator) { evaluator=std::make_shared<PaperEvaluator>(context,mesh,shader_directory/"paper_base.comp.spv"); cached_paper=evaluator; }
@@ -77,6 +90,7 @@ void run_winding_heatmap(ContextOptions options, ValidationMessages& messages,
         candidate = run_winding(context, moved, mesh, {}, shader_directory, computation, std::cout);
         auto data=display_data(*candidate,testcase.slice.extent,Precision::fp32);
         data.resource_owner=std::move(evaluator);
+        if (brute_evaluator) data.resource_owner=std::move(brute_evaluator);
         if (robust_evaluator) data.resource_owner=std::move(robust_evaluator);
         if (retry_evaluator) data.resource_owner=std::move(retry_evaluator);
         return data;

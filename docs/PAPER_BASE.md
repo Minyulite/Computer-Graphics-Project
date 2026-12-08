@@ -154,11 +154,9 @@ setup; reported GPU evaluation time sums ray traversal and cone work over all
 batches. Upload/initialization and download have separate GPU timestamps. CPU
 preprocessing and the test-only CPU oracle are not timed winding methods.
 
-Conservative work limits and a CPU fence wait per tile prioritize verification
-and cancellation. They are not a final benchmark design. No warm-run speedup,
-1080p frame-time target, or 256 MiB overhead limit is established. Geometry,
-AS, boundary, query, result, staging, and display allocations all need accounting
-in the later experiment harness.
+Checkpoint 15 groups command records before fence waits, persists workspaces
+across calls and measures owned Vulkan allocations. See [performance](PERFORMANCE.md)
+for settings, tracked-memory scope, warm measurements and remaining target limits.
 
 ## Source map and next checkpoint
 

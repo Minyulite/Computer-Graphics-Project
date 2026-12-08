@@ -36,10 +36,11 @@ const uint robust_title[6]=uint[](82,79,66,85,83,84);
 const uint retry_title[5]=uint[](82,69,84,82,89);
 const uint base_title[4]=uint[](66,65,83,69);
 const uint error_title[8]=uint[](65,66,83,32,68,73,70,70);
-uint title_length(uint id) { return id==0 || id==4 ? 4u : id==2 ? 6u : id==5 ? 8u : 5u; }
+const uint loading_title[7]=uint[](76,79,65,68,73,78,71);
+uint title_length(uint id) { return id==0 || id==4 ? 4u : id==2 ? 6u : id==5 ? 8u : id==6 ? 7u : 5u; }
 uint title_code(uint id,uint character) {
     return id==0 ? mesh_title[character] : id==1 ? brute_title[character] : id==2 ? robust_title[character] :
-        id==3 ? retry_title[character] : id==4 ? base_title[character] : error_title[character];
+        id==3 ? retry_title[character] : id==4 ? base_title[character] : id==5 ? error_title[character] : loading_title[character];
 }
 bool title_pixel(ivec2 pixel,ivec2 origin,uint id) {
     ivec2 d=pixel-origin; uint scale=v.meta.z;
@@ -109,7 +110,11 @@ void main() {
         if (inside(pixel,plot)) {
             uint column=min(uint((float(pixel.x-plot.x)+.5)*p.width/plot.z),p.width-1);
             uint row=p.height-1-min(uint((float(pixel.y-plot.y)+.5)*p.height/plot.w),p.height-1);
-            color=field_color(values[pane*p.width*p.height+row*p.width+column],pane==2);
+            if ((p.primary_fp64&0x80000000u)!=0) {
+                color=((pixel.x/16+pixel.y/16)&1u)==0 ? vec3(.12,.14,.18) : vec3(.16,.18,.22);
+                ivec2 center=ivec2(plot.xy+plot.zw/2);
+                if (title_pixel(ivec2(pixel),center-ivec2(20*int(v.meta.z),3*int(v.meta.z)),6)) color=vec3(.85);
+            } else color=field_color(values[pane*p.width*p.height+row*p.width+column],pane==2);
         }
         if (bar.w>0 && inside(pixel,bar)) color=field_color((float(pixel.x-bar.x)+.5)/bar.z*(pane==2 ? v.scales.x : 1),pane==2);
         if (size.y>=200 && size.x>=320) {

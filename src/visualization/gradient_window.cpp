@@ -18,6 +18,7 @@
 #include <chrono>
 #include <iomanip>
 #include <sstream>
+#include <nlohmann/json.hpp>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -152,7 +153,7 @@ private:
 
 class GradientImage {
 public:
-    GradientImage(const VulkanContext& context, VkExtent2D extent) : device(context.device()) {
+    GradientImage(const VulkanContext& context, VkExtent2D extent) : device(context.device()),tracker(context.memory()) {
         try {
             VkImageCreateInfo create{};
             create.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -180,6 +181,7 @@ public:
             allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
             allocation.allocationSize = requirements.size; allocation.memoryTypeIndex = *type;
             check_result(vkAllocateMemory(device, &allocation, nullptr, &memory), "vkAllocateMemory(image)");
+            allocated=requirements.size; tracker.allocate(allocated,true,MemoryKind::display);
             check_result(vkBindImageMemory(device, image, memory, 0), "vkBindImageMemory");
             VkImageViewCreateInfo image_view{};
             image_view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -198,9 +200,11 @@ private:
     void cleanup() noexcept {
         if (view) vkDestroyImageView(device, view, nullptr);
         if (image) vkDestroyImage(device, image, nullptr);
-        if (memory) vkFreeMemory(device, memory, nullptr);
+        if (memory) { vkFreeMemory(device, memory, nullptr); tracker.release(allocated,true,MemoryKind::display); memory=VK_NULL_HANDLE; }
     }
     VkDevice device;
+    MemoryTracker& tracker;
+    VkDeviceSize allocated=0;
     VkDeviceMemory memory = VK_NULL_HANDLE;
 };
 
@@ -248,6 +252,7 @@ public:
         field->write_bytes(std::as_bytes(std::span(next.values)));
         next.slider = heatmap->slider; next.slider_position = heatmap->slider_position;
         *heatmap = std::move(next);
+        parameters=heatmap_parameters(*heatmap,extent);
     }
 
     void recreate(VkExtent2D requested) {
@@ -311,7 +316,7 @@ public:
         if (heatmap) parameters = heatmap_parameters(*heatmap, extent);
         if (verify) readback = std::make_unique<Buffer>(context, VkDeviceSize{extent.width} * extent.height * 4,
             VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT,MemoryKind::display);
         const VkDescriptorImageInfo image_info{VK_NULL_HANDLE, gradient->view, VK_IMAGE_LAYOUT_GENERAL};
         VkWriteDescriptorSet write{};
         write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; write.dstSet = descriptor;
@@ -323,8 +328,10 @@ public:
     }
 
     bool draw() {
+        const auto frame_start=std::chrono::steady_clock::now();
         if (!swapchain) return false;
         check_result(vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences(frame)");
+        read_frame_times();
         if (research()) {
             const auto view=comparison_parameters(*heatmap->geometry,camera,extent.width,extent.height,
                 heatmap->methods,heatmap->error_max,heatmap->displayed_offset);
@@ -338,6 +345,8 @@ public:
         VkCommandBufferBeginInfo begin{}; begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         check_result(vkBeginCommandBuffer(command, &begin), "vkBeginCommandBuffer(frame)");
+        vkCmdResetQueryPool(command,frame_queries,0,4);
+        timestamp_boundary(command,frame_queries,0);
         if (research() && !scene_visible) {
             memory_barrier(command,VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR|VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                 VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR|VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -350,7 +359,9 @@ public:
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout, 0, 1, &descriptor, 0, nullptr);
         if (heatmap) vkCmdPushConstants(command, pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(parameters), &parameters);
+        timestamp_boundary(command,frame_queries,1);
         vkCmdDispatch(command, (extent.width + 15) / 16, (extent.height + 15) / 16, 1);
+        timestamp_boundary(command,frame_queries,2);
         image_barrier(command, gradient->image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
             VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
@@ -377,6 +388,7 @@ public:
             1, &blit, VK_FILTER_NEAREST);
         image_barrier(command, images[index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
             VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE);
+        timestamp_boundary(command,frame_queries,3);
         check_result(vkEndCommandBuffer(command), "vkEndCommandBuffer(frame)");
         VkSemaphoreSubmitInfo wait{}; wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
         wait.semaphore = available; wait.stageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
@@ -390,6 +402,7 @@ public:
         check_result(vkResetFences(device, 1, &fence), "vkResetFences");
         check_result(vkQueueSubmit2(context.compute_queue(), 1, &submit, fence), "vkQueueSubmit2(frame)");
         ++submitted_frames;
+        frame_stamped=true;
         if (research()) scene_visible=true;
         initialized = true;
         VkPresentInfoKHR present{}; present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -398,6 +411,7 @@ public:
         const auto result = vkQueuePresentKHR(context.compute_queue(), &present);
         if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR && result != VK_ERROR_OUT_OF_DATE_KHR) check_result(result, "vkQueuePresentKHR");
         if (verify) verify_pixels();
+        frame_wall_ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-frame_start).count();
         return result == VK_SUCCESS && acquired == VK_SUCCESS;
     }
 
@@ -413,7 +427,24 @@ public:
     std::uint32_t verified_frames = 0;
     std::uint32_t readback_frames = 0;
     std::uint32_t submitted_frames = 0;
+    std::uint32_t timed_frames=0;
+    double display_ms=0,frame_ms=0,frame_wall_ms=0;
+    void finish_timing() {
+        if (frame_stamped) { check_result(vkWaitForFences(device,1,&fence,VK_TRUE,UINT64_MAX),"vkWaitForFences(profile)"); read_frame_times(); }
+    }
+    VkDeviceSize swapchain_estimate() const { return VkDeviceSize(extent.width)*extent.height*4*images.size(); }
+    VkExtent2D current_extent() const { return extent; }
 private:
+    void read_frame_times() {
+        if (!frame_stamped) return;
+        std::uint64_t ticks[4]{};
+        check_result(vkGetQueryPoolResults(device,frame_queries,0,4,sizeof(ticks),ticks,sizeof(ticks[0]),VK_QUERY_RESULT_64_BIT),"vkGetQueryPoolResults(frame)");
+        const auto bits=context.device_info().compute_queue->timestamp_bits;
+        const auto mask=bits==64 ? ~std::uint64_t{0} : (std::uint64_t{1}<<bits)-1;
+        const auto scale=context.device_info().timestamp_period_ns*1e-6;
+        display_ms+=double((ticks[2]-ticks[1])&mask)*scale; frame_ms+=double((ticks[3]-ticks[0])&mask)*scale;
+        ++timed_frames; frame_stamped=false;
+    }
     bool research() const { return heatmap && bool(heatmap->geometry); }
     void initialize(const std::filesystem::path& path) {
         const auto words = read_spirv(path);
@@ -445,7 +476,7 @@ private:
             const VkDeviceSize bytes = heatmap->values.size() * sizeof(float);
             if (bytes > properties.limits.maxStorageBufferRange) throw std::runtime_error("Heatmap field exceeds the storage-buffer limit.");
             field = std::make_unique<Buffer>(context, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,MemoryKind::display);
             field->write_bytes(std::as_bytes(std::span(heatmap->values)));
             const VkDescriptorBufferInfo info{field->handle(), 0, bytes};
             VkWriteDescriptorSet write{}; write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -454,9 +485,9 @@ private:
             vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
         }
         if (research()) {
-            view_scene=std::make_unique<RayScene>(context,heatmap->geometry->mesh);
+            view_scene=std::make_unique<RayScene>(context,heatmap->geometry->mesh,MemoryKind::display);
             view_data=std::make_unique<Buffer>(context,sizeof(ComparisonParameters),VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,MemoryKind::display);
             const auto tlas=view_scene->tlas();
             VkWriteDescriptorSetAccelerationStructureKHR acceleration{};
             acceleration.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
@@ -490,6 +521,9 @@ private:
         check_result(vkCreateFence(device, &frame_fence, nullptr, &fence), "vkCreateFence(window)");
         VkSemaphoreCreateInfo semaphore{}; semaphore.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
         check_result(vkCreateSemaphore(device, &semaphore, nullptr, &available), "vkCreateSemaphore(acquire)");
+        VkQueryPoolCreateInfo queries{}; queries.sType=VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+        queries.queryType=VK_QUERY_TYPE_TIMESTAMP; queries.queryCount=4;
+        check_result(vkCreateQueryPool(device,&queries,nullptr,&frame_queries),"vkCreateQueryPool(frame)");
     }
     void verify_pixels() {
         check_result(vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences(readback)");
@@ -515,6 +549,7 @@ private:
         (void)vkDeviceWaitIdle(device);
         clear_swapchain();
         if (available) vkDestroySemaphore(device, available, nullptr);
+        if (frame_queries) vkDestroyQueryPool(device,frame_queries,nullptr);
         if (fence) vkDestroyFence(device, fence, nullptr);
         if (command_pool) vkDestroyCommandPool(device, command_pool, nullptr);
         if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
@@ -553,10 +588,13 @@ private:
     VkCommandBuffer command = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
     VkSemaphore available = VK_NULL_HANDLE;
+    VkQueryPool frame_queries=VK_NULL_HANDLE;
+    bool frame_stamped=false;
 };
 InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& messages,
                  const std::filesystem::path& shader_path, const GradientOptions& settings,
                  const std::function<HeatmapData(const VulkanContext&)>& prepare = {}, const InteractiveHeatmap* live = nullptr) {
+    const auto window_start=std::chrono::steady_clock::now();
     // A batch calculation can take time. Show the window once its field is ready.
     NativeWindow window(prepare ? true : settings.hidden,live && bool(live->initial.geometry));
     options.instance_extensions = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
@@ -574,6 +612,7 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
     std::optional<HeatmapData> heatmap;
     if (live) {
         heatmap = live->initial;
+        heatmap->ready=false;
         heatmap->slider = true;
         window.slider_enabled = true;
         window.slider_minimum = live->minimum; window.slider_maximum = live->maximum;
@@ -615,7 +654,7 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
         } else text<<(heatmap->ray_retry ? L"Live ray_retry - requested " : heatmap->paper_robust ? L"Live paper_robust - requested " : heatmap->paper_base ? L"Live paper_base (uncorrected) - requested " : L"Live winding - requested ");
         text<<std::setprecision(6)<<window.requested_offset;
         if (statistics.completed) text << L" | displayed " << statistics.displayed_offset;
-        text << (calculating ? L" | calculating" : L" | ready") << L" | arrows / R / Escape";
+        text << (!statistics.completed ? L" | loading first slice" : calculating ? L" | calculating" : L" | ready") << L" | arrows / R / Escape";
         if (heatmap->geometry) text<<L" | drag MESH / wheel / C";
         const auto next = text.str();
         if (next != previous_caption) {
@@ -640,7 +679,10 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
             if (!SetTimer(window.handle, 1, 100, nullptr)) throw std::runtime_error("Cannot schedule window restore.");
         }
     };
-    if (live) { caption(true); present(); }
+    if (live) {
+        caption(true); present();
+        if (live->prepare_resources) heatmap->resource_owner=live->prepare_resources(context);
+    }
     while (!window.closed) {
         window.poll();
         if (window.closed) break;
@@ -648,6 +690,7 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
         const bool exercise_pending = live && live->exercise_slider && exercise_stage < 2;
         if (settings.frames && frames >= settings.frames && !pending && !exercise_pending) break;
         if (pending) {
+            const auto update_start=std::chrono::steady_clock::now();
             const auto revision = window.revision;
             const double offset = window.requested_offset;
             unsigned pumps = 0;
@@ -675,6 +718,8 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
                 displayed_revision = revision;
                 statistics.displayed_offset = offset;
                 ++statistics.completed;
+                statistics.update_wall_ms.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-update_start).count());
+                if (statistics.completed==1) statistics.first_field_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-window_start).count();
                 if (live->on_display) live->on_display(offset);
                 caption(false);
             } catch (const BruteForceCancelled&) {
@@ -701,6 +746,9 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
             exercise_stage = 1;
         }
     }
+    renderer.finish_timing(); statistics.memory=context.memory().snapshot();
+    if (renderer.timed_frames) { statistics.display_compute_ms=renderer.display_ms/renderer.timed_frames; statistics.frame_gpu_ms=renderer.frame_ms/renderer.timed_frames; }
+    if (renderer.submitted_frames) statistics.frame_submission_wall_ms=renderer.frame_wall_ms/renderer.submitted_frames;
     if (live && live->exercise_slider && (statistics.completed < 2 || !statistics.cancelled || statistics.displayed_offset != live->maximum))
         throw std::runtime_error("Slider exercise did not complete its latest request and cancel stale work.");
     if (settings.resize_test && renderer.recreations < 3) throw std::runtime_error("Resize exercise did not recreate all expected swapchains.");
@@ -717,6 +765,27 @@ InteractiveHeatmapResult run_window(ContextOptions options, ValidationMessages& 
         else std::cout << "; no completed slice was displayed or exported";
         std::cout << ".\n";
         if (window.geometry_enabled) std::cout<<"Camera changes: "<<statistics.camera_changes<<"; camera input does not request winding updates.\n";
+        std::cout<<"First field publication: "<<statistics.first_field_ms<<" ms; display compute mean "<<statistics.display_compute_ms
+            <<" ms; GPU frame commands mean "<<statistics.frame_gpu_ms<<" ms; frame submission wall mean "<<statistics.frame_submission_wall_ms<<" ms.\n";
+    }
+    if (settings.profile) {
+        if (settings.profile->has_parent_path()) std::filesystem::create_directories(settings.profile->parent_path());
+        const auto& m=statistics.memory; const auto size=renderer.current_extent();
+        nlohmann::json profile{{"schema_version",1},{"frames",frames},{"timed_frames",renderer.timed_frames},{"window_extent",{size.width,size.height}},
+            {"swapchain_creations",renderer.recreations},{"capture_readback_enabled",settings.capture.has_value() || settings.verify},
+            {"first_field_publication_ms",statistics.completed ? nlohmann::json(statistics.first_field_ms) : nlohmann::json(nullptr)},
+            {"completed_updates",statistics.completed},{"cancelled_updates",statistics.cancelled},{"update_publication_wall_ms",statistics.update_wall_ms},
+            {"display_compute_mean_ms",statistics.display_compute_ms},{"frame_gpu_commands_mean_ms",statistics.frame_gpu_ms},
+            {"frame_submission_wall_mean_ms",statistics.frame_submission_wall_ms},{"validation",context.validation_enabled()},
+            {"tracked_peak_bytes",m.peak},{"tracked_device_local_peak_bytes",m.device_peak},
+            {"tracked_device_local_overhead_excluding_method_inputs_bytes",m.device_overhead_peak},
+            {"live_allocations_by_kind_bytes",{{"working",m.by_kind[0]},{"input_mesh",m.by_kind[1]},{"acceleration",m.by_kind[2]},{"display",m.by_kind[3]}}},
+            {"estimated_current_swapchain_image_bytes",renderer.swapchain_estimate()},
+            {"memory_scope","application VkDeviceMemory only; swapchain estimate separate; driver-private allocations excluded"}};
+        if (heatmap) profile["query_resolution"]=heatmap->resolution;
+        std::ofstream file(*settings.profile); if (!file) throw std::runtime_error("Cannot create window profile JSON.");
+        file<<profile.dump(2)<<'\n'; file.close(); if (!file) throw std::runtime_error("Failed writing window profile JSON.");
+        std::cout<<"Window profile JSON: "<<settings.profile->string()<<'\n';
     }
     return statistics;
 }

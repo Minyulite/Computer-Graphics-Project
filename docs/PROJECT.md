@@ -57,6 +57,13 @@ and memory use. Record GPU/driver details and use consistent benchmark settings.
 The second testcase investigates a trade-off against an already robust method.
 The third exposes high-boundary limitations rather than promising a speedup.
 
+Checkpoint 15 supplies a separate `--benchmark` mode for warm FP32 methods,
+alternating execution order, individual GPU/CPU/wall samples and isolated owned
+Vulkan allocation peaks. `--profile` measures window display/update costs.
+Numerical gates remain in `--evaluate`. See [performance](PERFORMANCE.md) for
+measurement scope and the full-resolution assessment; final testcase suitability
+and the report remain checkpoint 16 work.
+
 ## Work split
 
 - Testcase work: procedural geometry, shared JSON definitions, known small
